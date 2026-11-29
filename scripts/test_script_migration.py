@@ -14,7 +14,14 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest import mock
 
-from device_test import Device, check_manager_log, sha256_file
+from device_test import (
+    Device,
+    check_manager_log,
+    check_su_feature,
+    check_userspace_boot_log,
+    sha256_file,
+    zygote64_pid,
+)
 
 
 def load_script(name):
@@ -32,8 +39,76 @@ MANAGER_LOG = (
     "PhantomProcessRecord abc com.sukisu.ultra:root:0/0}\n"
     "com.sukisu.ultra:root:0: System.exit called, status: 0\n"
     "Susfs { command: Status }\nSusfs { command: Version }\n"
+    "ksud::cli: command: PostFsData\nksud::cli: command: Services\n"
+    "ksud::cli: command: BootCompleted\n"
 )
 INSTALLED = "4.19.325-cip126-st10-g40601b47a2c5"
+
+
+class RootBootstrapLogTest(unittest.TestCase):
+    def test_zygote_selection_excludes_children_before_app_rename(self):
+        device = mock.Mock()
+        device.shell.return_value = (
+            "PID PPID ARGS\n4483 1 zygote64\n9453 4483 zygote64\n"
+        )
+        self.assertEqual(zygote64_pid(device), "4483")
+
+    def test_zygote_selection_rejects_missing_or_ambiguous_main_process(self):
+        device = mock.Mock()
+        for processes in ("9453 4483 zygote64", "4483 1 zygote64\n4484 1 zygote64"):
+            device.shell.return_value = processes
+            with self.assertRaisesRegex(RuntimeError, "main zygote64"):
+                zygote64_pid(device)
+
+    def test_manager_ps_uid_must_match_the_successful_process(self):
+        log = "11-29 15:40:01.033 13288 13288 I com.sukisu.ultra:root:0: System.exit called, status: 0\n"
+        check_manager_log(log, "manager_root_uid=0 pid=13288\n")
+        for observation in (
+            "",
+            "manager_root_uid=1 pid=13288",
+            "manager_root_uid=0 pid=9",
+        ):
+            with self.subTest(observation=observation):
+                with self.assertRaisesRegex(RuntimeError, "UID 0"):
+                    check_manager_log(log, observation)
+
+    def test_init_success_is_evidence_but_launch_or_failure_is_not(self):
+        commands = ("post-fs-data", "services", "boot-completed")
+        log = "\n".join(
+            f"init: Service 'exec 9 (/data/adb/ksud {command})' (pid 1103) exited with status 0"
+            for command in commands
+        )
+        check_userspace_boot_log(log)
+        with self.assertRaisesRegex(RuntimeError, "failed"):
+            check_userspace_boot_log(log.replace("status 0", "status 1", 1))
+        with self.assertRaisesRegex(RuntimeError, "not observed"):
+            check_userspace_boot_log(
+                "init: starting service '/data/adb/ksud post-fs-data'"
+            )
+
+    def test_kernel_bootstrap_and_soft_reboot_do_not_prove_init_stages(self):
+        log = "KernelSU: on_post_fs_data!\nksud::cli: command: SoftReboot\n"
+        with self.assertRaisesRegex(RuntimeError, "PostFsData"):
+            check_userspace_boot_log(log)
+
+    def test_all_userspace_stages_are_required(self):
+        for stage in ("PostFsData", "Services", "BootCompleted"):
+            with self.subTest(stage=stage):
+                with self.assertRaisesRegex(RuntimeError, stage):
+                    check_userspace_boot_log(
+                        MANAGER_LOG.replace(f"ksud::cli: command: {stage}", "")
+                    )
+        check_userspace_boot_log(MANAGER_LOG)
+
+    def test_unsupported_and_disabled_su_fail_even_with_adb_root(self):
+        for status in ("NOT_SUPPORTED", "DISABLED"):
+            with self.subTest(status=status):
+                with self.assertRaises(RuntimeError):
+                    check_su_feature(
+                        f"[{status}] su_compat (ID=0)\n"
+                        "[ENABLED (1)] adb_root (ID=3)\n"
+                    )
+        check_su_feature("[ENABLED (1)] su_compat (ID=0)\n")
 
 
 class PatchApplicationTest(unittest.TestCase):
@@ -105,6 +180,8 @@ class FakeDevice(Device):
         self.commands = []
         self.fault = False
         self.uname_timeout = False
+        self.neo_enabled = False
+        self.su_discovery = True
 
     def call(self, *args, check=True, timeout=30):
         self.commands.append(args)
@@ -129,6 +206,12 @@ class FakeDevice(Device):
                 output = self.boot_id
             elif command == "id -u":
                 output = "0"
+            elif command.endswith(" feature list"):
+                output = "[ENABLED (1)] su_compat (ID=0)\n"
+            elif command == "pm list packages -U com.termux":
+                output = "package:com.termux uid:10363\n"
+            elif command.endswith("/disable && echo enabled") and self.neo_enabled:
+                output = "enabled"
             elif command == "dmesg":
                 output = "Kernel panic" if self.fault else "Kernel running"
             elif command.startswith("-tt "):
@@ -150,6 +233,16 @@ class FakeDevice(Device):
                 self.hidden = True
             elif " susfs add-sus-kstat-statically " in command:
                 self.spoofed = True
+            elif shlex.split(command)[0].endswith("/test-app-uid-su"):
+                if shlex.split(command)[1] == "99999":
+                    code = 1
+                    output = "uid=99999\nSu failed: permission denied\n"
+                else:
+                    discover = str(self.su_discovery).lower()
+                    output = (
+                        f"uid=10363\nsu_stat_ok={discover}\nsu_access_ok={discover}\n"
+                        "uid=0(root)\n"
+                    )
             elif shlex.split(command)[0].endswith("/test-app-uid-stat"):
                 _, uid, path = shlex.split(command)
                 output = f"uid={uid}\n"
@@ -195,6 +288,15 @@ class DeviceGateTest(unittest.TestCase):
         )
         (self.artifacts / "sukisu-susfs.lock").write_text(
             f"SUKISU_V420_EVOLUTION_FILE_WRAPPER_PATCH_SHA256={sha256_file(patch)}\n"
+            + "".join(
+                f"SUKISU_V420_MANUAL_FUNCTIONAL_{suffix.upper()}_PATCH_SHA256="
+                + sha256_file(
+                    connected.ROOT
+                    / f"patches/sukisu-v4.2.0-redbull-4.19-manual-functional-{suffix}.patch"
+                )
+                + "\n"
+                for suffix in ("runtime", "callsites")
+            )
         )
         self.checksums()
         self.report = self.root / "report"
@@ -253,6 +355,17 @@ class DeviceGateTest(unittest.TestCase):
             self.device.hidden and self.device.spoofed and self.device.redirected
         )
 
+    def test_su_exec_success_does_not_mask_broken_discovery(self):
+        self.device.su_discovery = False
+        with mock.patch.object(self.test, "run_logged"), mock.patch(
+            "device_test.time.sleep"
+        ), contextlib.redirect_stdout(io.StringIO()):
+            with self.assertRaisesRegex(
+                RuntimeError, "discover and execute classic su"
+            ):
+                self.test.run()
+        self.assertFalse(self.device.hidden or self.device.spoofed)
+
     def test_build_passes_container_artifact_path_to_shell_launcher(self):
         self.test.args.resume = False
         self.test.args.skip_build = False
@@ -263,6 +376,8 @@ class DeviceGateTest(unittest.TestCase):
         ):
             self.test.run()
         build = next(call for call in run.call_args_list if call.args[1] == "build.log")
+        self.assertEqual(Path(build.args[0][0]).name, "build-evolution.sh")
+        self.assertTrue((connected.ROOT / "scripts/build-evolution.sh").is_file())
         self.assertEqual(
             build.kwargs["env"]["PACKAGE_ARTIFACT_DIR"], "/workspace/artifacts"
         )
@@ -279,6 +394,7 @@ class DeviceGateTest(unittest.TestCase):
         )
 
     def test_resume_rejects_another_boot_before_manager_or_rules(self):
+        (self.previous / "logcat-before-manager.log").write_text(MANAGER_LOG)
         self.device.boot_id = "unverified-boot"
         with mock.patch.object(self.test, "run_logged"), contextlib.redirect_stdout(
             io.StringIO()
@@ -287,6 +403,26 @@ class DeviceGateTest(unittest.TestCase):
                 self.test.run()
         self.assertFalse(
             any(" susfs " in str(command) for command in self.device.commands)
+        )
+
+    def test_resume_preserves_verified_boot_evidence_after_manager_clears_log(self):
+        (self.previous / "logcat-before-manager.log").write_text(MANAGER_LOG)
+        original = self.test.adb_logged
+
+        def cleared_boot_log(name, *args, **kwargs):
+            if name == "logcat-before-manager.log":
+                (self.report / name).write_text("Logcat was cleared.\n")
+                return subprocess.CompletedProcess(args, 0, "Logcat was cleared.\n", "")
+            return original(name, *args, **kwargs)
+
+        with mock.patch.object(self.test, "run_logged"), mock.patch.object(
+            self.test, "adb_logged", side_effect=cleared_boot_log
+        ), mock.patch("device_test.time.sleep"), contextlib.redirect_stdout(
+            io.StringIO()
+        ):
+            self.test.run()
+        self.assertEqual(
+            (self.report / "userspace-boot-evidence.log").read_text(), MANAGER_LOG
         )
 
     def test_kernel_fault_prevents_stateful_probes(self):
@@ -299,6 +435,15 @@ class DeviceGateTest(unittest.TestCase):
         self.assertFalse(
             self.device.hidden or self.device.spoofed or self.device.redirected
         )
+
+    def test_neo_requires_a_working_kernel_umount_control(self):
+        self.device.neo_enabled = True
+        with mock.patch.object(self.test, "run_logged"), mock.patch(
+            "device_test.time.sleep"
+        ), contextlib.redirect_stdout(io.StringIO()):
+            with self.assertRaisesRegex(RuntimeError, "kernel_umount"):
+                self.test.run()
+        self.assertFalse(self.test.rules_changed)
 
     def test_cleanup_restores_uname_after_command_timeout(self):
         self.test.kernel = "test-kernel"
@@ -322,6 +467,23 @@ class DeviceGateTest(unittest.TestCase):
         (self.artifacts / "boot.img").write_bytes(b"changed boot")
         with self.assertRaisesRegex(RuntimeError, "SHA256 check failed"):
             connected.validate_artifacts(self.artifacts)
+
+    def test_checksums_do_not_accept_outdated_functional_patches(self):
+        lock = self.artifacts / "sukisu-susfs.lock"
+        original = lock.read_text()
+        for suffix in ("runtime", "callsites"):
+            with self.subTest(suffix=suffix):
+                key = f"SUKISU_V420_MANUAL_FUNCTIONAL_{suffix.upper()}_PATCH_SHA256="
+                lock.write_text(
+                    "\n".join(
+                        key + "0" * 64 if line.startswith(key) else line
+                        for line in original.splitlines()
+                    )
+                    + "\n"
+                )
+                self.checksums()
+                with self.assertRaisesRegex(RuntimeError, f"manual {suffix}"):
+                    connected.validate_artifacts(self.artifacts)
 
     def test_checksums_reject_path_escape(self):
         (self.artifacts / "SHA256SUMS").write_text("0" * 64 + "  ../outside\n")

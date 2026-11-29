@@ -90,6 +90,7 @@ if [[ "$target" == evolution ]]; then
   rm -rf "$kernel_source"
   GIT_NO_LAZY_FETCH=0 git clone --shared --no-checkout "$source_checkout" "$kernel_source"
   GIT_NO_LAZY_FETCH=0 git -C "$kernel_source" checkout --detach "$expected_commit"
+  mkdir -p /stock/reference
   printf '%s\n' "$expected_commit" > /stock/reference/evolution-kernel.revision
 fi
 export KERNEL_DIR="$kernel_source"

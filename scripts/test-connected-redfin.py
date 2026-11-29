@@ -15,7 +15,14 @@ import time
 import zipfile
 from pathlib import Path
 
-from device_test import Device, sha256_file, test_manager
+from device_test import (
+    Device,
+    check_su_feature,
+    check_userspace_boot_log,
+    sha256_file,
+    test_manager,
+    zygote64_pid,
+)
 
 ROOT = Path(__file__).resolve().parent.parent
 FAULT = re.compile(
@@ -74,6 +81,17 @@ def validate_artifacts(directory, repo=ROOT):
         in (directory / "sukisu-susfs.lock").read_text().splitlines(),
         "Artifact lock does not contain the current Evolution file-wrapper fix.",
     )
+    lock = (directory / "sukisu-susfs.lock").read_text().splitlines()
+    for suffix in ("runtime", "callsites"):
+        patch = (
+            repo
+            / f"patches/sukisu-v4.2.0-redbull-4.19-manual-functional-{suffix}.patch"
+        )
+        require(
+            f"SUKISU_V420_MANUAL_FUNCTIONAL_{suffix.upper()}_PATCH_SHA256={sha256_file(patch)}"
+            in lock,
+            f"Artifact lock does not contain the current manual {suffix} fix.",
+        )
     return kernel, boot_sha
 
 
@@ -200,7 +218,7 @@ class ConnectedTest:
                 PACKAGE_ARTIFACT_DIR=container_artifact_dir(self.artifacts, ROOT),
             )
             self.run_logged(
-                [str(ROOT / "scripts/build-evolution-susfs.sh")],
+                [str(ROOT / "scripts/build-evolution.sh")],
                 "build.log",
                 env=build_env,
             )
@@ -238,6 +256,19 @@ class ConnectedTest:
                 str(ROOT / "scripts/test-app-uid-stat.go"),
             ],
             "probe-build.log",
+            env=go_env,
+        )
+        self.run_logged(
+            [
+                "go",
+                "build",
+                "-trimpath",
+                "-ldflags=-s -w",
+                "-o",
+                str(self.report / "test-app-uid-su"),
+                str(ROOT / "scripts/test-app-uid-su.go"),
+            ],
+            "su-probe-build.log",
             env=go_env,
         )
         if self.args.resume:
@@ -282,9 +313,24 @@ class ConnectedTest:
         require(bool(boot_id), "Cannot record boot ID.")
         (self.report / "boot-id.txt").write_text(boot_id + "\n")
         self.record("PASS", "Android is booted on the expected kernel.")
-        self.adb_logged(
+        saved_boot_log = None
+        if self.args.resume:
+            previous_log = (
+                Path(self.env["TEST_BOOT_REPORT"]).parent / "logcat-before-manager.log"
+            )
+            if previous_log.is_file():
+                saved_boot_log = previous_log.read_text()
+        boot_log = self.adb_logged(
             "logcat-before-manager.log", "logcat", "-d", "-b", "all", check=False
         )
+        try:
+            check_userspace_boot_log(boot_log.stdout)
+        except RuntimeError:
+            if saved_boot_log is None:
+                raise
+            check_userspace_boot_log(saved_boot_log)
+            (self.report / "userspace-boot-evidence.log").write_text(saved_boot_log)
+        self.record("PASS", "All userspace boot stages ran before Manager launch.")
         with (self.report / "manager.log").open("w") as log, contextlib.redirect_stdout(
             log
         ):
@@ -304,6 +350,29 @@ class ConnectedTest:
         require(self.device.shell("id -u") == "0", "ADB shell did not become UID 0.")
         self.record("PASS", "SukiSU ADB Root gives UID 0.")
         self.device.shell(f"test -x {self.ksud}")
+        features = self.adb_logged(
+            "root-features.log", "shell", f"{self.ksud} feature list"
+        )
+        check_su_feature(features.stdout)
+        module = "/data/adb/modules/zygisksu"
+        if (
+            self.device.shell(
+                f"test -d {module} && test ! -e {module}/disable && echo enabled",
+                check=False,
+            )
+            == "enabled"
+        ):
+            require(
+                "[DISABLED] kernel_umount (ID=1)" in features.stdout,
+                "NeoZygisk did not disable the kernel_umount feature.",
+            )
+            self.device.shell("pidof zygisk-ptrace64 && pidof zygiskd64")
+            self.device.shell(
+                f"grep -F libzygisk.so /proc/{zygote64_pid(self.device)}/maps"
+            )
+            self.record(
+                "PASS", "Enabled NeoZygisk has live processes and zygote injection."
+            )
         self.probe_dir = (
             f"/data/local/tmp/redfin_probe_{int(time.time())}_{os.getpid()}"
         )
@@ -317,6 +386,46 @@ class ConnectedTest:
         )
         self.device.shell(
             f"chmod 755 {directory}/test-app-uid-stat && ln -s {self.ksud} {directory}/su"
+        )
+        self.adb_logged(
+            "su-probe-push.log",
+            "push",
+            self.report / "test-app-uid-su",
+            self.probe_dir + "/test-app-uid-su",
+        )
+        self.device.shell(f"chmod 755 {directory}/test-app-uid-su")
+        denied = self.adb_logged(
+            "su-denied-uid.log",
+            "shell",
+            f"{directory}/test-app-uid-su 99999",
+            check=False,
+        )
+        require(
+            denied.returncode == 1
+            and "uid=99999\n" in denied.stdout
+            and "uid=0(root)" not in denied.stdout
+            and "Su failed:" in denied.stdout + denied.stderr,
+            "Unprivileged isolated UID did not refuse classic su.",
+        )
+        self.record("PASS", "Classic su denied the isolated UID control.")
+        packages = self.device.shell("pm list packages -U com.termux")
+        termux_uid = re.search(r"package:com\.termux uid:(\d+)", packages)
+        require(
+            termux_uid is not None, "Termux is required for the allowed UID control."
+        )
+        allowed = self.adb_logged(
+            "su-allowed-uid.log",
+            "shell",
+            f"{directory}/test-app-uid-su {termux_uid.group(1)}",
+        )
+        require(
+            "su_stat_ok=true" in allowed.stdout
+            and "su_access_ok=true" in allowed.stdout
+            and "uid=0(root)" in allowed.stdout,
+            "Allowed UID could not discover and execute classic su.",
+        )
+        self.record(
+            "PASS", "Allowed UID discovered su through stat/access and gained root."
         )
         for attempt in range(1, self.args.pty_iterations + 1):
             result = self.adb_logged(
@@ -346,7 +455,7 @@ class ConnectedTest:
         self.record("PASS", "Final kernel log has no panic, Oops, or fatal BUG marker.")
         self.record(
             "SKIP",
-            "Classic su compatibility and unsupported SUSFS commands are not claimed.",
+            "Application-context root requires separate Termux/Neo Backup checks; unsupported SUSFS commands are not claimed.",
         )
         self.rollback(boot_id, directory)
         self.record("PASS", f"Device test completed; diagnostics: {self.report}")

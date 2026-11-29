@@ -23,6 +23,14 @@ SOURCE_HASHES = {
 
 # Local name -> environment override and default filename.
 PATCHES = {
+    "sukisu_v420_manual_functional_runtime_patch": (
+        "SUKISU_V420_MANUAL_FUNCTIONAL_RUNTIME_PATCH_FILE",
+        "sukisu-v4.2.0-redbull-4.19-manual-functional-runtime.patch",
+    ),
+    "sukisu_v420_manual_functional_callsites_patch": (
+        "SUKISU_V420_MANUAL_FUNCTIONAL_CALLSITES_PATCH_FILE",
+        "sukisu-v4.2.0-redbull-4.19-manual-functional-callsites.patch",
+    ),
     "kernel_integration_patch": (
         "KERNEL_API_PATCH_FILE",
         "redbull-kernelsu-integration.patch",
@@ -471,6 +479,18 @@ BASE_PLAN = (
         "sukisu",
         "sukisu_v420_cpu_spoof_clocksource_patch",
         "SukiSU v4.2.0 redbull 4.19 CPU spoof clocksource compatibility patch",
+        "all",
+    ),
+    (
+        "sukisu",
+        "sukisu_v420_manual_functional_runtime_patch",
+        "SukiSU manual init actions and classic su runtime",
+        "all",
+    ),
+    (
+        "kernel",
+        "sukisu_v420_manual_functional_callsites_patch",
+        "SukiSU manual init actions and classic su VFS callsites",
         "all",
     ),
 )
@@ -1010,6 +1030,11 @@ class Integration:
         link.symlink_to("../KernelSU/kernel")
 
     def write_lock(self, fields):
+        if self.sukisu_ref == SUKISU_REF and self.stage != "sukisu-minimal":
+            for suffix in ("runtime", "callsites"):
+                fields[
+                    f"SUKISU_V420_MANUAL_FUNCTIONAL_{suffix.upper()}_PATCH_SHA256"
+                ] = self.patch_hash(f"sukisu_v420_manual_functional_{suffix}_patch")
         self.artifacts.mkdir(parents=True, exist_ok=True)
         (self.artifacts / "sukisu-susfs.lock").write_text(
             "".join(f"{key}={value}\n" for key, value in fields.items()),

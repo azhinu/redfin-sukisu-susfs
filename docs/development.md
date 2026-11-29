@@ -91,8 +91,9 @@ reboot and recovery procedures. Reusing the existing Python gates separates
 boot completion, Manager rootserver, ADB Root and observable SUSFS effects;
 screen access and bootloader unlock remain distinct operations.
 
-The Evolution gate requires ADB, fastboot, Go, an unlocked bootloader and the
-matching ROM. Supply the serial, artifact directory and installed release:
+The Evolution gate requires ADB, fastboot, Go, an unlocked bootloader, the
+matching ROM and installed Termux with root allowed in Manager. Supply the
+serial, artifact directory and installed release:
 
 ```sh
 EXPECTED_INSTALLED_KERNEL="$INSTALLED_KERNEL_RELEASE" \
@@ -100,11 +101,18 @@ EXPECTED_INSTALLED_KERNEL="$INSTALLED_KERNEL_RELEASE" \
   --serial "$ADB_SERIAL" --artifacts "$TEST_ARTIFACT_DIR"
 ```
 
-The gate checks artifact integrity, temporary boot, Manager rootserver UID 0,
-ADB Root, repeated PTY wrapper close, and UNAME/OPEN_REDIRECT/SUS_PATH/KSTAT
-operations. SUS_PATH/KSTAT use app UID probes with root controls. It returns to
-the installed kernel without flashing partitions. Host tests cover
-orchestration; they do not establish kernel behavior.
+The gate checks artifact integrity, temporary boot, userspace boot stages
+before Manager launch, Manager rootserver UID 0, ADB Root, enabled classic su,
+an isolated UID's denied su request, stat/access discovery and su execution
+under Termux's UID, repeated PTY wrapper close, and
+UNAME/OPEN_REDIRECT/SUS_PATH/KSTAT operations. If NeoZygisk is enabled, it
+requires live monitor/daemon processes and its library in zygote maps. Select
+the exact `zygote64` process whose parent is init (PID 1); `pidof zygote64` can
+also return a transient fork child before Android renames it to the app name.
+SUS_PATH/KSTAT use app UID probes with root controls. The UID probes do not
+replace actual Termux/Neo Backup checks because their SELinux and seccomp
+contexts differ. The gate returns to the installed kernel without flashing
+partitions. Host tests cover orchestration, not kernel behavior.
 
 ADB Root may require a manual off/on toggle in Manager after temporary boot.
 If shell remains UID 2000 after enabling it, run `adb -s "$ADB_SERIAL" root`
@@ -118,6 +126,101 @@ The Manager smoke test clears logcat; preserve diagnostics first. Cleanup flags
 precede mutations because an ADB timeout can follow kernel acceptance. Cleanup
 restores UNAME, removes probe files and reboots to discard stateful rules.
 Integration constraints are in [compatibility.md](compatibility.md).
+
+Successful init exec-service exit records for all three ksud stages establish
+userspace bootstrap even when the daemon's own CLI messages are absent. Service
+start records alone are insufficient; reject nonzero exits. Preserve this
+evidence before the Manager smoke test clears logcat, and reuse it only after
+matching the image fingerprint, release and current boot ID.
+
+Android logcat output can contain invalid UTF-8; decode diagnostics with
+replacement characters rather than aborting device cleanup. Preserve raw bytes
+when investigating such a decoding failure. Manager rootserver verification can
+observe its exact process name and UID through `ps`, then match that PID to a
+successful exit record; PhantomProcessRecord messages are not always emitted.
+
+### Application root diagnostics
+
+Manager rootserver and ADB Root exercise separate paths from an application's
+`su` invocation. A passing device gate does not establish Termux, Neo Backup or
+Zygisk compatibility. Production manual-hook builds use dedicated VFS adapters
+for classic su and userspace bootstrap; the syscall bridge stays disabled.
+See the driver constraints in [compatibility.md](compatibility.md). Confirm
+the running image rather than assuming that new adapters are installed.
+
+Use `ksud feature list` to distinguish an unsupported `su_compat` handler from
+a supported handler that is merely disabled. Check the application's own
+`su -c id` result even when its Manager entry is marked ROOT.
+
+Before reproducing an application failure, preserve all available logcat
+buffers, crash records and module logs without clearing them or rebooting.
+Record the running kernel, Manager/daemon versions, module versions and each
+affected application's UID and root profile. Compare Manager rootserver, ADB
+Root and `su -c id` from the affected application's own process context; a shell
+or root UID substitute does not reproduce its permissions, seccomp filters or
+mount namespace. Capture command errors and exit status as well as UID output.
+
+Treat a Zygisk crash and an application root failure as separate observations
+until logs or a controlled experiment connect them. Preserve a native crash's
+signal, backtrace and library/module versions. Module isolation and reboot
+tests follow evidence collection; disabling multiple modules together cannot
+identify which one caused the failure. Do not use the existing Manager smoke
+test to collect initial diagnostics because it clears logcat.
+
+A `secure_element` vendor HAL abort with HIDL `DEAD_OBJECT` during a soft
+reboot belongs to a different executable from NeoZygisk. Preserve its backtrace
+and verify init restarted the HAL and the NFC service is running before
+attributing it to root or Zygisk. A successful framework restart alone does
+not establish that every vendor service restarted without an error.
+
+Compare a full reboot with SukiSU's `ksud soft-reboot` when modules fail to
+start. The kernel's `on_post_fs_data!` message only proves kernel-side
+initialization; it does not establish that userspace `ksud post-fs-data`,
+`services` or `boot-completed` ran. Look for fresh boot logs, live module
+processes and actual injected libraries. A surviving NeoZygisk `module.prop`
+and Unix socket pathname can be stale across boots. Record the boot ID to
+distinguish a framework restart from a kernel reboot.
+
+The manual-hook adapter skips `ksu_ksud_init()`, which normally installs the
+syscall read/fstat hooks used to append SukiSU actions to init.rc. Dedicated
+VFS callsites must replace those hooks; observing app_process exec alone does
+not establish userspace init integration. SukiSU's soft reboot explicitly runs
+the userspace stages and can expose missing full-boot integration; successful
+recovery through it does not repair that integration.
+Record current and persisted feature values before toggling ADB Root after a
+full reboot, and restore the original values after diagnostics.
+`ksud feature set` changes the live value; `ksud feature save` persists supported
+unmanaged features. NeoZygisk manages `kernel_umount` itself. Verify the live
+disabled value after injection instead of assuming that a saved feature file
+controls it.
+
+## Docker bootstrap
+
+The pinned Ubuntu image needs CA certificates before using the HTTPS snapshot
+service. Install the bootstrap certificate package from the live archive,
+then enable the snapshot explicitly for both normal and security sources.
+Resolve the matching OpenSSL runtime/development versions from that snapshot;
+the bootstrap may need downgrading. Pinning a superseded OpenSSL version in
+the initial live-archive install prevents rebuilding the image once that
+version disappears. Snapshot configuration follows the
+[Ubuntu snapshot service](https://snapshot.ubuntu.com/).
+
+The style checker ignores macOS AppleDouble `._` patch sidecars; they contain
+filesystem metadata, not UTF-8 unified diffs.
+
+Docker layer caching and incremental kernel compilation are separate. The
+`stock-build-output` volume retains object files; `SKIP_MRPROPER=1` skips their
+explicit cleanup. ThinLTO also uses `.thinlto-cache` in the kernel output
+directory, retained by the same volume. No ccache is configured. Before resuming
+an interrupted build on existing staged sources, verify the pinned revision, build config,
+patch fingerprints and reverse-apply checks. Preserve the volumes and rebuild
+changed targets before packaging; do not treat an old Image as current merely
+because the artifact directory exists.
+
+A VM log containing `deadline reached - power off` followed by orderly
+container shutdown indicates a requested poweroff. A GUI's `unknown crash`
+label does not establish a kernel-build failure or host sleep. Investigate
+the VM's deadline separately and retain incremental build state.
 
 ## Documentation maintenance
 

@@ -16,6 +16,8 @@ class Device:
             ["adb", "-s", self.serial, *map(str, args)],
             capture_output=True,
             text=True,
+            encoding="utf-8",
+            errors="replace",
             timeout=timeout,
         )
         if check and result.returncode:
@@ -45,10 +47,22 @@ def sha256_file(path):
     return digest.hexdigest()
 
 
-def check_manager_log(log):
+def check_manager_log(log, root_observation=""):
     if "com.sukisu.ultra:root:0: System.exit called, status: 0" not in log:
         raise RuntimeError("Manager root server did not start and exit successfully.")
-    if not re.search(r"PhantomProcessRecord .*com\.sukisu\.ultra:root:0/0\}", log):
+    observed_pids = re.findall(r"manager_root_uid=0 pid=(\d+)\b", root_observation)
+    observed_success = any(
+        re.search(
+            r"\s"
+            + pid
+            + r"\s+\d+\s+I\s+com\.sukisu\.ultra:root:0: System.exit called, status: 0",
+            log,
+        )
+        for pid in observed_pids
+    )
+    if not observed_success and not re.search(
+        r"PhantomProcessRecord .*com\.sukisu\.ultra:root:0/0\}", log
+    ):
         raise RuntimeError("Android did not report the Manager root server as UID 0.")
     if re.search(
         r"ksud::cli: Error: /data/adb/|KsuCli.*Permission denied|Writable dex file", log
@@ -56,10 +70,65 @@ def check_manager_log(log):
         raise RuntimeError("Manager root path failed.")
 
 
+def check_userspace_boot_log(log):
+    for stage, command in (
+        ("PostFsData", "post-fs-data"),
+        ("Services", "services"),
+        ("BootCompleted", "boot-completed"),
+    ):
+        statuses = re.findall(
+            r"Service 'exec \d+ \(/data/adb/ksud "
+            + command
+            + r"\)' \(pid \d+\) exited with status (\d+)\b",
+            log,
+        )
+        if statuses:
+            if any(status != "0" for status in statuses):
+                raise RuntimeError(f"Userspace boot stage failed: {stage}.")
+        elif not re.search(r"ksud::cli: command: " + stage + r"\b", log):
+            raise RuntimeError(f"Userspace boot stage was not observed: {stage}.")
+
+
+def check_su_feature(log):
+    if not re.search(r"\[ENABLED \(1\)\] su_compat \(ID=0\)", log):
+        raise RuntimeError("Classic su compatibility is unsupported or disabled.")
+
+
+def zygote64_pid(device):
+    processes = device.shell("ps -A -o PID,PPID,ARGS")
+    pids = []
+    for line in processes.splitlines():
+        fields = line.split()
+        if len(fields) >= 3 and fields[1] == "1" and fields[2] == "zygote64":
+            pids.append(fields[0])
+    if len(pids) != 1 or not pids[0].isdigit():
+        raise RuntimeError("Cannot identify the main zygote64 process owned by init.")
+    return pids[0]
+
+
 def test_manager(device):
     device.call("shell", "am", "force-stop", "com.sukisu.ultra")
     device.call("logcat", "-c")
-    device.call("shell", "monkey", "-p", "com.sukisu.ultra", "1")
+    monitor = """
+(
+  i=0
+  while [ "$i" -lt 200 ]; do
+    ps -A -o PID,UID,ARGS | awk '
+      $2 == 0 && $3 == "com.sukisu.ultra:root:0" {
+        print "manager_root_uid=0 pid=" $1; found=1
+      }
+      END { exit !found }
+    ' && exit 0
+    i=$((i + 1))
+    sleep 0.05
+  done
+  exit 1
+) &
+monitor_pid=$!
+monkey -p com.sukisu.ultra 1 >/dev/null 2>&1
+wait "$monitor_pid"
+"""
+    observation = device.call("shell", monitor, check=False).stdout
     time.sleep(8)
     log = device.call("logcat", "-d", "-b", "all").stdout
     pattern = re.compile(
@@ -68,7 +137,8 @@ def test_manager(device):
     )
     lines = [line for line in log.splitlines() if pattern.search(line)]
     print("\n".join(lines[-30:]), flush=True)
-    check_manager_log(log)
+    print(observation, end="", flush=True)
+    check_manager_log(log, observation)
     print("Manager root server UID 0 and successful exit confirmed.", flush=True)
     if "Susfs { command: Status }" in log and "Susfs { command: Version }" in log:
         print(

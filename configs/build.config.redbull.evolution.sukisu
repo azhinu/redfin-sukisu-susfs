@@ -7,13 +7,8 @@ KERNEL_DIR=private/msm-google-evolution
 . "${ROOT_DIR}/${KERNEL_DIR}/build.config.redbull.vintf"
 
 # Identify the audited SukiSU/SUSFS build separately from the ROM kernel.
-export LOCALVERSION=-redfin-susfs-v420
+export LOCALVERSION=-redfin-susfs-v420-fix
 export KSU_MANAGER_PACKAGE=com.sukisu.ultra
-
-# The Evolution policy has no u:r:ksu:s0 domain, while dynamic policy setup
-# triggers a watchdog during boot. The patch therefore uses the existing init
-# domain for the default root profile; this is an Evolution-only compatibility
-# fallback and must not leak into the stock target.
 
 # The upstream redbull config hardcodes the AOSP checkout path. Keep the
 # Evolution source isolated from the stock staging path after sourcing it.

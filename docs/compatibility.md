@@ -19,10 +19,11 @@ Selecting another driver revision requires a new source/API comparison.
 
 | Area | Constraint |
 | --- | --- |
-| Manual hooks | Keep early exec bootstrap active for `on_post_fs_data()`, plus reboot/setresuid driver handoff. |
+| Manual hooks | Observe init second-stage exec before parsing init.rc; native read/fstat callsites install the upstream rc proxy, followed by reboot/setresuid driver handoff. |
 | Manager identity | Use package/certificate tracking; a numeric UID fallback bypasses authentication. |
 | ADB Root | Manual exec setup must release the filename and propagate negative `setup_ld_preload` results. |
-| Classic `su` | Unavailable in production manual-hook mode: the syscall bridge is disabled and `su_compat` is unregistered. Manager rootserver/ADB Root use separate paths. |
+| Classic `su` | Register `su_compat` after feature-table initialization. Manual access/stat discovery and native exec use the existing allowlist and root profile; Manager rootserver/ADB Root remain separate paths. |
+| Module unmount | Register the manual setuid feature after feature-table initialization so NeoZygisk can disable generic `kernel_umount`; SUSFS TRY_UMOUNT stays disabled. |
 | SELinux policy | Allocate before publication, serialize reload, preserve live policy on failure; sleeping work cannot run under a spinlock. OOM/malformed-policy rollback needs separate coverage. |
 | SELinux hide | Feature object and handler are excluded. |
 | Kernel APIs | Namespace, task, nofault, fsnotify and header adapters match older APIs; `sucompat-pgtable` is stock-only. |
@@ -41,6 +42,48 @@ adapters handle the cache shim, absent filter-count field and older release
 API. The fallback follows
 [SukiSU PR #545](https://github.com/SukiSU-Ultra/SukiSU-Ultra/pull/545).
 Validate driver discovery and trusted-UID filter handling independently of boot.
+
+### Manual userspace bootstrap and classic su
+
+Disabling the syscall dispatcher also removes its init.rc read/fstat interception
+and ordinary `su` handlers. Kernel `on_post_fs_data()` initializes policy and
+allowlists; it does not execute userspace module scripts. A soft reboot can
+mask this gap because ksud explicitly runs all userspace boot stages.
+
+The functional runtime/callsite overlays reuse the upstream init.rc proxy
+from `vfs_read()` and `vfs_statx_fd()`, restricted to PID 1. The manual exec
+hook observes `/system/bin/init` second stage so policy and cached credentials
+exist before init parses the injected actions. Keep the upstream post-fs-data,
+services and boot-completed ordering; do not replace it with a boot-time soft
+reboot. Validate fresh userspace-stage logs before opening Manager.
+
+For allowlisted callers, access/stat discovery maps the exact `/system/bin/su`
+path to the system shell. Native exec separately verifies the feature flag,
+allowlist and daemon availability, allocates the replacement filename, applies
+the existing root profile, then executes ksud. Errors abort without transferring
+filename ownership incorrectly. Register the feature after `ksu_feature_init()`
+because that function clears the handler table. No syscall-table dispatcher,
+new userspace ABI, or bypass of Manager authentication is required.
+Capture the existing sucompat audit event before elevation so SU Log retains
+the requesting UID and arguments, then emit the profile-grant result through
+the upstream event queue.
+
+`ksu_setuid_hook_init()` registers `kernel_umount`. Calling it before
+`ksu_feature_init()` silently clears that handler while leaving the internal
+unmount flag enabled. Place both setuid and sucompat registration after the
+feature table is initialized. NeoZygisk can then disable the kernel unmount
+path through its existing managed-feature interface, avoiding parallel kernel
+and userspace unmount implementations. This does not enable SUSFS TRY_UMOUNT.
+
+Discovery alone does not prove escalation. Test both successful and revoked
+requests inside an actual application process, plus full-boot module startup,
+PTY close and the observable SUSFS operations.
+
+At the sleepable VFS discovery boundary, use `strncpy_from_user()` and its
+length excluding NUL. `strncpy_from_user_nofault()` includes NUL in its result;
+comparing that result to the former length silently rejects the exact su path.
+Direct exec callers can still succeed while shell wrappers that first check
+executable access fail. Termux's su wrapper exercises this distinction.
 
 ### File wrapper
 

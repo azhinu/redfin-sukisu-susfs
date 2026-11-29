@@ -64,7 +64,11 @@ def check_workflows() -> list[str]:
 
 def check_patches() -> int:
     failures = check_workflows()
-    patches = sorted((ROOT / "patches").glob("*.patch"))
+    patches = sorted(
+        path
+        for path in (ROOT / "patches").glob("*.patch")
+        if not path.name.startswith("._")
+    )
     for patch in patches:
         syntax = subprocess.run(
             ["git", "apply", "--numstat", str(patch)],
