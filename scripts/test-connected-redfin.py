@@ -15,6 +15,8 @@ import time
 import zipfile
 from pathlib import Path
 
+from module_images import validate_vendor_bundle
+
 from device_test import (
     Device,
     check_su_feature,
@@ -42,7 +44,6 @@ def validate_artifacts(directory, repo=ROOT):
         "kernel-release.txt",
         "kernel.config",
         "SHA256SUMS",
-        "AnyKernel-redfin-sukisu.zip",
         "fastboot/boot.img",
         "sukisu-susfs.lock",
     ):
@@ -61,8 +62,15 @@ def validate_artifacts(directory, repo=ROOT):
             f"Artifact SHA256 check failed: {name}.",
         )
     require((directory / "SHA256SUMS").stat().st_size > 0, "SHA256SUMS is empty.")
-    with zipfile.ZipFile(directory / "AnyKernel-redfin-sukisu.zip") as archive:
-        require(archive.testzip() is None, "AnyKernel ZIP is corrupt.")
+    module_update = directory / "vendor-module-update.json"
+    if module_update.is_file():
+        try:
+            validate_vendor_bundle(directory)
+        except ValueError as error:
+            raise RuntimeError(str(error)) from error
+    else:
+        with zipfile.ZipFile(directory / "AnyKernel-redfin-sukisu.zip") as archive:
+            require(archive.testzip() is None, "AnyKernel ZIP is corrupt.")
     boot_sha = sha256_file(directory / "boot.img")
     require(
         boot_sha == sha256_file(directory / "fastboot/boot.img"),
@@ -74,24 +82,61 @@ def validate_artifacts(directory, repo=ROOT):
     kernel = (directory / "kernel-release.txt").read_text().strip()
     require(bool(kernel), "Kernel release is empty.")
     require(boot_sha != BAD_BOOT, "This boot SHA is known to panic on PTY su.")
-    patch = repo / "patches/sukisu-v4.2.0-evolution-4.19-file-wrapper-lsm-blob.patch"
-    require(patch.is_file(), "Evolution file-wrapper fix is missing.")
-    require(
-        f"SUKISU_V420_EVOLUTION_FILE_WRAPPER_PATCH_SHA256={sha256_file(patch)}"
-        in (directory / "sukisu-susfs.lock").read_text().splitlines(),
-        "Artifact lock does not contain the current Evolution file-wrapper fix.",
+    fields = dict(
+        line.split("=", 1)
+        for line in (directory / "sukisu-susfs.lock").read_text().splitlines()
     )
-    lock = (directory / "sukisu-susfs.lock").read_text().splitlines()
-    for suffix in ("runtime", "callsites"):
-        patch = (
-            repo
-            / f"patches/sukisu-v4.2.0-redbull-4.19-manual-functional-{suffix}.patch"
+    if fields.get("INTEGRATION_MODE") == "sukisu-nova-v3.0.0-manual":
+        require(
+            fields.get("SUKISU_TAG") == "v3.0.0"
+            and fields.get("SUKISU_REF") == "c60f21b9e00e35e898f8d21e0612465b76b9beec",
+            "Nova image is not pinned to the approved source tag.",
         )
         require(
-            f"SUKISU_V420_MANUAL_FUNCTIONAL_{suffix.upper()}_PATCH_SHA256={sha256_file(patch)}"
-            in lock,
-            f"Artifact lock does not contain the current manual {suffix} fix.",
+            fields.get("MANAGER_PACKAGE") == "com.sukisu.nova"
+            and fields.get("SUKISU_UAPI_VERSION") == "6",
+            "Nova Manager/UAPI metadata mismatch.",
         )
+        for key, name in (
+            (
+                "SUSFS_FEATURE_HEAP_PATCH_SHA256",
+                "susfs-1.5.5-feature-buffer-heap.patch",
+            ),
+            (
+                "EVOLUTION_WLAN_STATUS_PATCH_SHA256",
+                "evolution-wlan-qdf-error-status.patch",
+            ),
+            (
+                "EVOLUTION_INVALIDATE_LOCK_PATCH_SHA256",
+                "evolution-f2fs-invalidate-lock-init.patch",
+            ),
+            (
+                "KERNEL_CLANG21_PATCH_SHA256",
+                "kernel-4.19-clang-21-compat.patch",
+            ),
+            (
+                "EVOLUTION_BUILD_CONFIG_PATCH_SHA256",
+                "evolution-redbull-preserve-kernel-dir.patch",
+            ),
+            (
+                "NOVA_COMPAT_PATCH_SHA256",
+                "sukisu-nova-v3.0.0-redbull-4.19-compat.patch",
+            ),
+            (
+                "NOVA_SU_SESSION_PATCH_SHA256",
+                "sukisu-nova-v3.0.0-redbull-4.19-su-session.patch",
+            ),
+            (
+                "SUKISU_V420_MANUAL_FUNCTIONAL_CALLSITES_PATCH_SHA256",
+                "sukisu-v4.2.0-redbull-4.19-manual-functional-callsites.patch",
+            ),
+        ):
+            require(
+                fields.get(key) == sha256_file(repo / "patches" / name),
+                f"Nova image patch fingerprint mismatch: {name}.",
+            )
+    else:
+        raise RuntimeError("Only the pinned Nova integration is supported.")
     return kernel, boot_sha
 
 
@@ -197,6 +242,11 @@ class ConnectedTest:
 
     def run(self):
         self.record("INFO", f"Serial={self.args.serial}; report={self.report}")
+        require(
+            not (self.artifacts / "vendor-module-update.json").is_file()
+            or (self.args.resume and getattr(self.args, "retain_temporary", False)),
+            "This build requires paired vendor images; prepare them and use --resume --retain-temporary with a verified boot report, then restore the complete pair through fastbootd.",
+        )
         if not self.args.skip_build and not self.args.resume:
             self.run_logged(
                 [
@@ -205,11 +255,12 @@ class ConnectedTest:
                     "unittest",
                     "discover",
                     "-s",
-                    "scripts",
+                    "tests",
                     "-p",
                     "test_*.py",
                 ],
                 "unit-tests.log",
+                env=dict(self.env, PYTHONPATH=str(ROOT / "scripts")),
             )
             self.record("PASS", "Source unit tests passed.")
             build_env = dict(
@@ -229,12 +280,11 @@ class ConnectedTest:
             )
         self.kernel, boot_sha = validate_artifacts(self.artifacts)
         (self.report / "checksums.log").write_text("Artifact SHA256 check passed.\n")
-        (self.report / "zip.log").write_text("AnyKernel ZIP check passed.\n")
         (self.report / "boot.sha256").write_text(
             f"{boot_sha}  {self.artifacts / 'boot.img'}\n"
         )
         self.record(
-            "PASS", "Artifacts, kernel config, SHA256, ZIP, and fastboot copy verified."
+            "PASS", "Artifacts, kernel config, checksums and fastboot copy verified."
         )
         self.run_logged(["go", "version"], "go-version.txt")
         go_env = dict(
@@ -253,7 +303,7 @@ class ConnectedTest:
                 "-ldflags=-s -w",
                 "-o",
                 str(self.report / "test-app-uid-stat"),
-                str(ROOT / "scripts/test-app-uid-stat.go"),
+                str(ROOT / "tests/device/app-uid-stat.go"),
             ],
             "probe-build.log",
             env=go_env,
@@ -266,7 +316,7 @@ class ConnectedTest:
                 "-ldflags=-s -w",
                 "-o",
                 str(self.report / "test-app-uid-su"),
-                str(ROOT / "scripts/test-app-uid-su.go"),
+                str(ROOT / "tests/device/app-uid-su.go"),
             ],
             "su-probe-build.log",
             env=go_env,
@@ -334,7 +384,15 @@ class ConnectedTest:
         with (self.report / "manager.log").open("w") as log, contextlib.redirect_stdout(
             log
         ):
-            test_manager(self.device)
+            manager_fields = dict(
+                line.split("=", 1)
+                for line in (self.artifacts / "sukisu-susfs.lock")
+                .read_text()
+                .splitlines()
+            )
+            test_manager(
+                self.device, manager_fields.get("MANAGER_PACKAGE", "com.sukisu.nova")
+            )
         self.alive()
         self.record("PASS", "Manager launched its UID 0 rootserver.")
         self.adb_logged("adb-root.log", "root", check=False)
@@ -349,6 +407,23 @@ class ConnectedTest:
             self.device.wait(90)
         require(self.device.shell("id -u") == "0", "ADB shell did not become UID 0.")
         self.record("PASS", "SukiSU ADB Root gives UID 0.")
+        module_metadata = self.artifacts / "vendor-module-update.json"
+        if module_metadata.is_file():
+            metadata = json.loads(module_metadata.read_text())
+            slot = self.device.shell("getprop ro.boot.slot_suffix")
+            require(slot in ("_a", "_b"), "Cannot identify the current slot.")
+            for node, key in (
+                (f"/dev/block/by-name/vendor_boot{slot}", "vendor_boot_sha256"),
+                (f"/dev/block/mapper/vendor{slot}", "vendor_sha256"),
+            ):
+                digest = self.device.shell(f"sha256sum {node}").split()[0]
+                require(
+                    digest == metadata[key],
+                    f"Installed companion image differs: {node}.",
+                )
+            self.record(
+                "PASS", "Installed vendor and vendor_boot match the module bundle."
+            )
         self.device.shell(f"test -x {self.ksud}")
         features = self.adb_logged(
             "root-features.log", "shell", f"{self.ksud} feature list"
@@ -538,6 +613,14 @@ class ConnectedTest:
         )
 
     def rollback(self, boot_id, directory):
+        if getattr(self.args, "retain_temporary", False):
+            self.adb_logged("cleanup.log", "shell", f"rm -rf {directory}", append=True)
+            self.probe_dir = ""
+            self.record(
+                "INFO",
+                "Temporary kernel retained; discard stateful SUSFS rules by restoring the complete image pair through fastbootd.",
+            )
+            return
         self.record(
             "INFO", "Rebooting to installed kernel to discard temporary SUSFS rules."
         )
@@ -619,7 +702,11 @@ class ConnectedTest:
             commands.append(
                 ("cleanup.log", ("shell", f"rm -rf {shlex.quote(self.probe_dir)}"))
             )
-        if self.rules_changed and failed:
+        if (
+            self.rules_changed
+            and failed
+            and not getattr(self.args, "retain_temporary", False)
+        ):
             commands.append(("cleanup.log", ("reboot",)))
         for name, command in commands:
             try:
@@ -641,13 +728,20 @@ def main():
     mode.add_argument("--skip-build", action="store_true")
     mode.add_argument("--resume", action="store_true")
     parser.add_argument(
-        "--serial", default=os.environ.get("ADB_SERIAL", "09181FDD400301")
+        "--retain-temporary",
+        action="store_true",
+        help="leave the temporary kernel running for a complete paired-image rollback through fastbootd",
+    )
+    parser.add_argument(
+        "--serial",
+        default=os.environ.get("ADB_SERIAL"),
+        required=not os.environ.get("ADB_SERIAL"),
     )
     parser.add_argument(
         "--artifacts",
         type=Path,
         default=os.environ.get(
-            "TEST_ARTIFACT_DIR", ROOT / "artifacts/evolution-susfs-v420"
+            "TEST_ARTIFACT_DIR", ROOT / "artifacts/evolution-susfs-nova-v300"
         ),
     )
     stamp = datetime.datetime.now(datetime.timezone.utc).strftime("%Y%m%dT%H%M%SZ")

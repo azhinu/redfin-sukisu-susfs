@@ -1,0 +1,40 @@
+diff --git a/fs/susfs_compat.inc b/fs/susfs_compat.inc
+index 6552d4c..e6a9d79 100644
+--- a/fs/susfs_compat.inc
++++ b/fs/susfs_compat.inc
+@@ -369,13 +369,16 @@ static int susfs_compat_set_uname(void __user *arg)
+ 
+ static int susfs_compat_show_features(void __user *arg)
+ {
+-	struct susfs_compat_features_cmd cmd;
+-	int len = 0;
++	struct susfs_compat_features_cmd *cmd;
++	int len = 0, ret;
+ 
+-	memset(&cmd, 0, sizeof(cmd));
++	cmd = kzalloc(sizeof(*cmd), GFP_KERNEL);
++	if (!cmd)
++		return susfs_compat_set_err(arg,
++			offsetof(struct susfs_compat_features_cmd, err), ENOMEM);
+ #define SUSFS_COMPAT_FEATURE(name, enabled) \
+ 	if (enabled) \
+-		len += scnprintf(cmd.value + len, sizeof(cmd.value) - len, \
++		len += scnprintf(cmd->value + len, sizeof(cmd->value) - len, \
+ 			"CONFIG_KSU_SUSFS_%s\n", name)
+ 	SUSFS_COMPAT_FEATURE("SUS_PATH", IS_ENABLED(CONFIG_KSU_SUSFS_SUS_PATH));
+ 	SUSFS_COMPAT_FEATURE("SUS_MOUNT", IS_ENABLED(CONFIG_KSU_SUSFS_SUS_MOUNT));
+@@ -388,10 +391,10 @@ static int susfs_compat_show_features(void __user *arg)
+ 		IS_ENABLED(CONFIG_KSU_SUSFS_SPOOF_CMDLINE_OR_BOOTCONFIG));
+ 	SUSFS_COMPAT_FEATURE("OPEN_REDIRECT", IS_ENABLED(CONFIG_KSU_SUSFS_OPEN_REDIRECT));
+ #undef SUSFS_COMPAT_FEATURE
+-	cmd.err = 0;
+-	if (copy_to_user(arg, &cmd, sizeof(cmd)))
+-		return -EFAULT;
+-	return 0;
++	cmd->err = 0;
++	ret = copy_to_user(arg, cmd, sizeof(*cmd)) ? -EFAULT : 0;
++	kfree(cmd);
++	return ret;
+ }
+ 
+ static int susfs_compat_handle_command(unsigned int cmd, void __user *arg)

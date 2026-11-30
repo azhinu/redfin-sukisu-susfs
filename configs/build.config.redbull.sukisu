@@ -1,10 +1,12 @@
 # shellcheck shell=bash
 # The AOSP build framework supplies variables and consumes this configuration.
 # shellcheck disable=SC2034,SC2154
-# Stock redbull 4.19 kernel with SukiSU Ultra v4.2.0.
+# Stock redbull 4.19 kernel with SukiSU Nova v3.0.0.
 KERNEL_DIR=private/msm-google
 # shellcheck disable=SC1090
 . "${ROOT_DIR}/${KERNEL_DIR}/build.config.redbull.vintf"
+
+CLANG_PREBUILT_BIN=prebuilts-master/clang/host/linux-x86/clang-r574158/bin
 
 BUILD_BOOT_IMG=
 BUILD_INITRAMFS=0
@@ -17,6 +19,7 @@ enable_sukisu() {
     -e KSU \
     -e KSU_MANUAL_HOOK \
     -e KSU_MANUAL_SU \
+    -e DEBUG_INFO_DWARF4 \
     -d KPROBES \
     -d KRETPROBES \
     -d FTRACE_SYSCALLS \

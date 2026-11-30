@@ -15,8 +15,14 @@ KMI_SYMBOL_LIST_STRICT_MODE=0
 TRIM_NONLISTED_KMI=0
 KMI_ENFORCED=0
 
+CLANG_PREBUILT_BIN=prebuilts-master/clang/host/linux-x86/clang-r574158/bin
+
 BUILD_BOOT_IMG=
 BUILD_INITRAMFS=0
 EXT_MODULES=
 EXT_MODULES_MAKEFILE=
-POST_DEFCONFIG_CMDS="update_config"
+POST_DEFCONFIG_CMDS="update_config && enable_dwarf4"
+
+enable_dwarf4() {
+  "${KERNEL_DIR}/scripts/config" --file "${OUT_DIR}/.config" -e DEBUG_INFO_DWARF4
+}

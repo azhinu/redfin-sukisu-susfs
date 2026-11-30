@@ -16,6 +16,7 @@ source "$config_file"
 archive="$rom_dir/$EVOLUTION_ROM_FILENAME"
 boot_image="$rom_dir/boot.img"
 vendor_boot_image="$rom_dir/vendor_boot.img"
+vendor_image="$rom_dir/vendor.img"
 [[ -s "$archive" ]] || {
   printf 'Evolution OTA archive is missing from the mounted workspace: %s.\n' "$archive" >&2
   exit 1
@@ -40,6 +41,8 @@ verify_image() {
 boot_sha=$(verify_image boot "$boot_image" "$EVOLUTION_PAYLOAD_BOOT_SHA256" | tail -n1)
 vendor_boot_sha=$(verify_image vendor_boot "$vendor_boot_image" \
   "$EVOLUTION_PAYLOAD_VENDOR_BOOT_SHA256" | tail -n1)
+vendor_sha=$(verify_image vendor "$vendor_image" \
+  "$EVOLUTION_PAYLOAD_VENDOR_SHA256" | tail -n1)
 if [[ "$boot_sha:$vendor_boot_sha" != "$EVOLUTION_PAYLOAD_BOOT_SHA256:$EVOLUTION_PAYLOAD_VENDOR_BOOT_SHA256" ]]; then
   printf 'Evolution boot and vendor_boot are not a pinned matching pair: %s, %s.\n' \
     "$boot_sha" "$vendor_boot_sha" >&2
@@ -75,6 +78,7 @@ EVOLUTION_ROM_FILENAME=$EVOLUTION_ROM_FILENAME
 EVOLUTION_ROM_SHA256=$EVOLUTION_ROM_SHA256
 EVOLUTION_BOOT_SHA256=$boot_sha
 EVOLUTION_VENDOR_BOOT_SHA256=$vendor_boot_sha
+EVOLUTION_VENDOR_SHA256=$vendor_sha
 EOF
 printf 'Prepared Evolution X %s reference images and kernel configuration.\n' \
   "$EVOLUTION_ROM_VERSION"

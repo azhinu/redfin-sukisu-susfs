@@ -1,0 +1,42 @@
+diff --git a/fs/exec.c b/fs/exec.c
+index bf1496f..82aa39e 100644
+--- a/fs/exec.c
++++ b/fs/exec.c
+@@ -1901,6 +1901,9 @@ static int do_execveat_common(int fd, struct filename *filename,
+ 			      int flags)
+ {
+ #if defined(CONFIG_KSU) && defined(CONFIG_KSU_MANUAL_HOOK)
++	int su_ret = 0;
++	int exec_result;
++	extern void ksu_manual_su_complete(int exec_result, int handled);
+ 	extern void ksu_manual_execveat(
+ 		const char *path, const char __user *const __user *argv_user);
+ 	if (!IS_ERR_OR_NULL(filename)
+@@ -1913,7 +1916,6 @@ static int do_execveat_common(int fd, struct filename *filename,
+ 		extern int ksu_manual_su_exec(
+ 			struct filename **filename, int fd, int flags,
+ 			const char __user *const __user *argv_user);
+-		int su_ret;
+ 		unsigned long envp_user = (unsigned long)envp.ptr.native;
+ 		long adb_root = ksu_adb_root_handle_execve_manual(
+ 			filename->name, &envp_user);
+@@ -1927,13 +1929,17 @@ static int do_execveat_common(int fd, struct filename *filename,
+ 		ksu_manual_execveat(filename->name, argv.ptr.native);
+ 		su_ret = ksu_manual_su_exec(&filename, fd, flags,
+ 					    argv.ptr.native);
+-		if (su_ret) {
++		if (su_ret < 0) {
+ 			putname(filename);
+ 			return su_ret;
+ 		}
+ 	}
+-#endif
++	exec_result = __do_execve_file(fd, filename, argv, envp, flags, NULL);
++	ksu_manual_su_complete(exec_result, su_ret);
++	return exec_result;
++#else
+ 	return __do_execve_file(fd, filename, argv, envp, flags, NULL);
++#endif
+ }
+ 
+ int do_execve_file(struct file *file, void *__argv, void *__envp)

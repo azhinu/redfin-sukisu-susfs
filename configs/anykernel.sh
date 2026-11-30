@@ -4,7 +4,7 @@
 # shellcheck disable=SC2289,SC2034,SC1091
 
 properties() { '
-kernel.string=Pixel 5 redfin + SukiSU Ultra v4.2.0
+kernel.string=Pixel 5 redfin + SukiSU Nova v3.0.0
 do.devicecheck=1
 do.modules=0
 do.systemless=1

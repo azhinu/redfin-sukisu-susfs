@@ -1,0 +1,14 @@
+diff --git a/Makefile b/Makefile
+--- a/Makefile
++++ b/Makefile
+@@ -696,6 +696,10 @@ KBUILD_CFLAGS	+= $(call cc-disable-warning, format-truncation)
+ KBUILD_CFLAGS	+= $(call cc-disable-warning, format-overflow)
+ KBUILD_CFLAGS	+= $(call cc-disable-warning, int-in-bool-context)
+ KBUILD_CFLAGS	+= $(call cc-disable-warning, address-of-packed-member)
++# Legacy READ_ONCE fills its const union through __read_once_size; typecheck
++# only takes addresses of its const temporaries. Neither reads uninitialized
++# values, but Clang 21 diagnoses their declarations before either operation.
++KBUILD_CFLAGS	+= $(call cc-disable-warning, default-const-init-unsafe)
+ 
+ ifdef CONFIG_CC_OPTIMIZE_FOR_SIZE
+ KBUILD_CFLAGS   += -Os

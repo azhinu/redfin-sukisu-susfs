@@ -129,14 +129,18 @@ def main() -> int:
         ["shellcheck", "-S", "style", *map(str, shell_files)],
         ["shfmt", "-i", "2", "-ci", "-sr", "-d", *map(str, shell_files)],
         *(["bash", "-n", str(path)] for path in shell_files),
-        ["black", "--check", *map(str, sorted(ROOT.glob("scripts/*.py")))],
+        [
+            "black",
+            "--check",
+            *map(str, sorted([*ROOT.glob("scripts/*.py"), *ROOT.glob("tests/*.py")])),
+        ],
     ]
     for command in commands:
         result = subprocess.run(command, cwd=ROOT)
         if result.returncode:
             return result.returncode
     go = subprocess.run(
-        ["gofmt", "-l", *map(str, sorted(ROOT.glob("scripts/*.go")))],
+        ["gofmt", "-l", *map(str, sorted(ROOT.glob("tests/device/*.go")))],
         capture_output=True,
         text=True,
         cwd=ROOT,

@@ -14,10 +14,6 @@ if [[ "$target" == evolution ]]; then
       export ENABLE_SUSFS=0
       export BUILD_CONFIG=${BUILD_CONFIG:-build.config.redbull.evolution.plain}
       ;;
-    sukisu-minimal)
-      export ENABLE_SUSFS=0
-      export BUILD_CONFIG=${BUILD_CONFIG:-build.config.redbull.evolution.sukisu-minimal}
-      ;;
     sukisu)
       export ENABLE_SUSFS=0
       export BUILD_CONFIG=${BUILD_CONFIG:-build.config.redbull.evolution.sukisu}
@@ -27,7 +23,7 @@ if [[ "$target" == evolution ]]; then
       export BUILD_CONFIG=${BUILD_CONFIG:-build.config.redbull.evolution.sukisu}
       ;;
     *)
-      printf 'Unsupported Evolution build stage: %s. Use plain, sukisu-minimal, sukisu, or susfs.\n' \
+      printf 'Unsupported Evolution build stage: %s. Use plain, sukisu, or susfs.\n' \
         "$build_stage" >&2
       exit 1
       ;;
@@ -41,7 +37,6 @@ export BUILD_CONFIG=${BUILD_CONFIG:-build.config.redbull.sukisu}
 case "$target:$build_stage:$BUILD_CONFIG" in
   stock:*:build.config.redbull.sukisu | \
     evolution:plain:build.config.redbull.evolution.plain | \
-    evolution:sukisu-minimal:build.config.redbull.evolution.sukisu-minimal | \
     evolution:sukisu:build.config.redbull.evolution.sukisu | \
     evolution:susfs:build.config.redbull.evolution.sukisu) ;;
   *)
@@ -66,7 +61,7 @@ cd /stock
 cp "/workspace/configs/$BUILD_CONFIG" "/stock/$BUILD_CONFIG"
 
 kernel_source=/stock/private/msm-google
-expected_commit=7b0944645172e8b690d42f68c8973ccb0ca45730
+expected_commit=$(python3 -c 'import json; print(next(d["revision"] for d in json.load(open("/workspace/configs/dependencies.json")) if d["name"] == "kernel"))')
 if [[ "$target" == evolution ]]; then
   # Keep the Evolution tree separate: its 4.19.325 source is not compatible
   # with the stock 4.19.278 checkout and its build config uses another path.
@@ -81,15 +76,12 @@ if [[ "$target" == evolution ]]; then
     printf 'Evolution kernel source checkout is missing: %s.\n' "$source_checkout" >&2
     exit 1
   }
-  actual_source_commit=$(git -C "$source_checkout" rev-parse HEAD)
-  [[ "$actual_source_commit" == "$expected_commit" ]] || {
-    printf 'Evolution kernel source commit mismatch: %s.\n' "$actual_source_commit" >&2
+  git -C "$source_checkout" cat-file -e "$expected_commit^{commit}" || {
+    printf 'Pinned Evolution kernel source commit is unavailable: %s.\n' "$expected_commit" >&2
     exit 1
   }
   kernel_source=/stock/private/msm-google-evolution
-  rm -rf "$kernel_source"
-  GIT_NO_LAZY_FETCH=0 git clone --shared --no-checkout "$source_checkout" "$kernel_source"
-  GIT_NO_LAZY_FETCH=0 git -C "$kernel_source" checkout --detach "$expected_commit"
+  python3 /workspace/scripts/sync-stock.py --evolution-source "$source_checkout"
   mkdir -p /stock/reference
   printf '%s\n' "$expected_commit" > /stock/reference/evolution-kernel.revision
 fi
@@ -106,14 +98,14 @@ fi
   exit 1
 }
 
-sukisu_ref=${SUKISU_EXPECTED_REF:-85eb4a95b8a61d756ecf53b9c5785e48e1b15039}
+sukisu_ref=${SUKISU_EXPECTED_REF:-c60f21b9e00e35e898f8d21e0612465b76b9beec}
 susfs_ref=${SUSFS_EXPECTED_REF:-001e69919c6271f690fd00b17e4c721c9e599152}
 export SUKISU_SOURCE_DIR=/stock/sources/sukisu
 export SUSFS_SOURCE_DIR=/stock/sources/susfs
 export ANYKERNEL_SOURCE_DIR=/stock/sources/anykernel
 export SUKISU_EXPECTED_REF="$sukisu_ref"
 export SUSFS_EXPECTED_REF="$susfs_ref"
-export SUKISU_DRIVER_VERSION=${SUKISU_DRIVER_VERSION:-40900}
+export SUKISU_DRIVER_VERSION=${SUKISU_DRIVER_VERSION:-35000}
 [[ "$SUKISU_DRIVER_VERSION" =~ ^[0-9]+$ ]] || {
   printf 'SukiSU driver version must be numeric: %s.\n' "$SUKISU_DRIVER_VERSION" >&2
   exit 1
@@ -135,7 +127,7 @@ case "$target" in
     rom_version=Google-stock-redfin
     ;;
   evolution)
-    artifact_dir=${PACKAGE_ARTIFACT_DIR:-/workspace/artifacts/evolution-susfs-v420}
+    artifact_dir=${PACKAGE_ARTIFACT_DIR:-/workspace/artifacts/evolution-susfs-nova-v300}
     "/workspace/scripts/prepare-evolution-reference.sh"
     reference_config=/stock/reference/evolution-kernel.config
     reference_lock=/stock/reference/evolution-rom.sha256
@@ -150,11 +142,49 @@ case "$target" in
     ;;
 esac
 mkdir -p "$artifact_dir"
+python3 - "$artifact_dir/build-inputs.sha256" << 'PY'
+import hashlib
+from pathlib import Path
+import sys
+
+root = Path("/workspace")
+paths = sorted(
+    path
+    for directory in ("scripts", "configs", "patches")
+    for path in (root / directory).rglob("*")
+    if path.is_file()
+    and "__pycache__" not in path.parts
+    and not path.name.startswith("._")
+)
+Path(sys.argv[1]).write_text(
+    "".join(
+        f"{hashlib.sha256(path.read_bytes()).hexdigest()}  {path.relative_to(root)}\n"
+        for path in paths
+    )
+)
+PY
 
 if [[ "$target" == evolution ]]; then
-  ln -sfn ../../../../prebuilts/kernel-build-tools/linux-x86/bin/mkdtboimg.py \
+  ln -sfn ../../../../prebuilts/kernel-build-tools/linux-x86/bin/mkdtboimg \
     /stock/build/build-tools/path/linux-x86/mkdtboimg
   printf 'Prepared Evolution DTBO tool alias for the pinned build tools.\n'
+  for config_patch in \
+    /workspace/patches/evolution-redbull-preserve-kernel-dir.patch \
+    /workspace/patches/evolution-f2fs-invalidate-lock-init.patch \
+    /workspace/patches/evolution-wlan-qdf-error-status.patch; do
+    if git -C "$KERNEL_DIR" apply --check "$config_patch"; then
+      git -C "$KERNEL_DIR" apply "$config_patch"
+    else
+      git -C "$KERNEL_DIR" apply --reverse --check "$config_patch"
+    fi
+  done
+fi
+
+compiler_patch=/workspace/patches/kernel-4.19-clang-21-compat.patch
+if git -C "$KERNEL_DIR" apply --check "$compiler_patch"; then
+  git -C "$KERNEL_DIR" apply "$compiler_patch"
+else
+  git -C "$KERNEL_DIR" apply --reverse --check "$compiler_patch"
 fi
 
 if [[ "$target" == evolution && "$build_stage" == plain ]]; then
@@ -171,13 +201,13 @@ else
 fi
 
 if [[ "$ENABLE_SUSFS" == 1 ]]; then
-  printf 'Building %s redbull kernel with SukiSU Ultra v4.2.0 and SUSFS 1.5.5 integration.\n' \
+  printf 'Building %s redbull kernel with SukiSU Nova v3.0.0 and SUSFS 1.5.5 integration.\n' \
     "$rom_version"
 else
-  printf 'Building %s redbull kernel with SukiSU Ultra v4.2.0 base integration.\n' \
+  printf 'Building %s redbull kernel with SukiSU Nova v3.0.0 base integration.\n' \
     "$rom_version"
 fi
-toolchain_bin=/stock/prebuilts-master/clang/host/linux-x86/clang-r416183b/bin
+toolchain_bin=$(python3 -c 'import json; d=next(d for d in json.load(open("/workspace/configs/dependencies.json")) if d["name"] == "clang"); print("/stock/" + d["path"] + "/" + d["sparse_paths"][0] + "/bin")')
 bash build/build.sh -j"${JOBS:-3}" \
   HOSTCC="$toolchain_bin/clang" HOSTCXX="$toolchain_bin/clang++" \
   CC="$toolchain_bin/clang" LD="$toolchain_bin/ld.lld" \
@@ -204,6 +234,14 @@ else
 fi
 cp "$OUT_DIR/sukisu-susfs.lock" "$artifact_dir/sukisu-susfs.lock"
 cp /stock/source-lock.json "$artifact_dir/source-lock.json"
+
+if [[ "$target" == evolution ]]; then
+  python3 /workspace/scripts/package-evolution-modules.py \
+    --kernel-out "$kernel_out" \
+    --vendor "${EVOLUTION_ROM_DIR:-/workspace/rom/evolution}/vendor.img" \
+    --vendor-boot "$input_vendor_boot" --output "$artifact_dir"
+  input_vendor_boot="$artifact_dir/vendor_boot.img"
+fi
 
 INPUT_BOOT=/stock/reference/boot.img \
   INPUT_VENDOR_BOOT="$input_vendor_boot" \

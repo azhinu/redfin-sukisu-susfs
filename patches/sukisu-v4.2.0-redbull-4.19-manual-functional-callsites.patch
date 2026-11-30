@@ -1,0 +1,93 @@
+diff --git a/fs/exec.c b/fs/exec.c
+index fb2a35f..bf1496f 100644
+--- a/fs/exec.c
++++ b/fs/exec.c
+@@ -1910,6 +1910,10 @@ static int do_execveat_common(int fd, struct filename *filename,
+ 	) {
+ 		extern long ksu_adb_root_handle_execve_manual(
+ 			const char *path, unsigned long *envp_user);
++		extern int ksu_manual_su_exec(
++			struct filename **filename, int fd, int flags,
++			const char __user *const __user *argv_user);
++		int su_ret;
+ 		unsigned long envp_user = (unsigned long)envp.ptr.native;
+ 		long adb_root = ksu_adb_root_handle_execve_manual(
+ 			filename->name, &envp_user);
+@@ -1921,6 +1925,12 @@ static int do_execveat_common(int fd, struct filename *filename,
+ 			envp.ptr.native =
+ 				(const char __user *const __user *)envp_user;
+ 		ksu_manual_execveat(filename->name, argv.ptr.native);
++		su_ret = ksu_manual_su_exec(&filename, fd, flags,
++					    argv.ptr.native);
++		if (su_ret) {
++			putname(filename);
++			return su_ret;
++		}
+ 	}
+ #endif
+ 	return __do_execve_file(fd, filename, argv, envp, flags, NULL);
+diff --git a/fs/open.c b/fs/open.c
+index 3df2f18..570cfb1 100644
+--- a/fs/open.c
++++ b/fs/open.c
+@@ -353,6 +353,12 @@ long do_faccessat(int dfd, const char __user *filename, int mode)
+ 	struct inode *inode;
+ 	int res;
+ 	unsigned int lookup_flags = LOOKUP_FOLLOW;
++#if defined(CONFIG_KSU) && defined(CONFIG_KSU_MANUAL_HOOK)
++	extern const char __user *ksu_manual_su_filename(
++		const char __user *filename);
++
++	filename = ksu_manual_su_filename(filename);
++#endif
+ 
+ 	if (mode & ~S_IRWXO)	/* where's F_OK, X_OK, W_OK, R_OK? */
+ 		return -EINVAL;
+diff --git a/fs/read_write.c b/fs/read_write.c
+index ec2d20d..c600bd3 100644
+--- a/fs/read_write.c
++++ b/fs/read_write.c
+@@ -437,6 +437,11 @@ EXPORT_SYMBOL(kernel_read);
+ ssize_t vfs_read(struct file *file, char __user *buf, size_t count, loff_t *pos)
+ {
+ 	ssize_t ret;
++#if defined(CONFIG_KSU) && defined(CONFIG_KSU_MANUAL_HOOK)
++	extern void ksu_manual_init_rc(struct file *file, struct kstat *stat);
++
++	ksu_manual_init_rc(file, NULL);
++#endif
+ 
+ 	if (!(file->f_mode & FMODE_READ))
+ 		return -EBADF;
+diff --git a/fs/stat.c b/fs/stat.c
+index 3765431..a30e0a9 100644
+--- a/fs/stat.c
++++ b/fs/stat.c
+@@ -142,6 +142,14 @@ int vfs_statx_fd(unsigned int fd, struct kstat *stat,
+ 	if (f.file) {
+ 		error = vfs_getattr(&f.file->f_path, stat,
+ 				    request_mask, query_flags);
++#if defined(CONFIG_KSU) && defined(CONFIG_KSU_MANUAL_HOOK)
++		if (!error) {
++			extern void ksu_manual_init_rc(struct file *file,
++						       struct kstat *stat);
++
++			ksu_manual_init_rc(f.file, stat);
++		}
++#endif
+ 		fdput(f);
+ 	}
+ 	return error;
+@@ -169,6 +177,12 @@ int vfs_statx(int dfd, const char __user *filename, int flags,
+ 	struct path path;
+ 	int error = -EINVAL;
+ 	unsigned int lookup_flags = LOOKUP_FOLLOW | LOOKUP_AUTOMOUNT;
++#if defined(CONFIG_KSU) && defined(CONFIG_KSU_MANUAL_HOOK)
++	extern const char __user *ksu_manual_su_filename(
++		const char __user *filename);
++
++	filename = ksu_manual_su_filename(filename);
++#endif
+ 
+ 	if ((flags & ~(AT_SYMLINK_NOFOLLOW | AT_NO_AUTOMOUNT |
+ 		       AT_EMPTY_PATH | KSTAT_QUERY_FLAGS)) != 0)

@@ -7,13 +7,15 @@ executed here; every git patch is checked before application.
 
 import argparse
 import hashlib
+import json
 import os
 import shutil
 import subprocess
 import sys
 from pathlib import Path
 
-SUKISU_REF = "85eb4a95b8a61d756ecf53b9c5785e48e1b15039"
+SUKISU_REF = "c60f21b9e00e35e898f8d21e0612465b76b9beec"
+SUKISU_TAG = "v3.0.0"
 SUSFS_REF = "001e69919c6271f690fd00b17e4c721c9e599152"
 SOURCE_HASHES = {
     "fs/susfs.c": "cd117f5a7900048fdf2abf87d70ef65c01c634b2ff6ccf8fe079fbd6766d7251",
@@ -23,9 +25,33 @@ SOURCE_HASHES = {
 
 # Local name -> environment override and default filename.
 PATCHES = {
-    "sukisu_v420_manual_functional_runtime_patch": (
-        "SUKISU_V420_MANUAL_FUNCTIONAL_RUNTIME_PATCH_FILE",
-        "sukisu-v4.2.0-redbull-4.19-manual-functional-runtime.patch",
+    "susfs_feature_heap_patch": (
+        "SUSFS_FEATURE_HEAP_PATCH_FILE",
+        "susfs-1.5.5-feature-buffer-heap.patch",
+    ),
+    "evolution_wlan_status_patch": (
+        "EVOLUTION_WLAN_STATUS_PATCH_FILE",
+        "evolution-wlan-qdf-error-status.patch",
+    ),
+    "evolution_invalidate_lock_patch": (
+        "EVOLUTION_INVALIDATE_LOCK_PATCH_FILE",
+        "evolution-f2fs-invalidate-lock-init.patch",
+    ),
+    "kernel_clang21_patch": (
+        "KERNEL_CLANG21_PATCH_FILE",
+        "kernel-4.19-clang-21-compat.patch",
+    ),
+    "evolution_build_config_patch": (
+        "EVOLUTION_BUILD_CONFIG_PATCH_FILE",
+        "evolution-redbull-preserve-kernel-dir.patch",
+    ),
+    "nova_compat_patch": (
+        "SUKISU_NOVA_COMPAT_PATCH_FILE",
+        "sukisu-nova-v3.0.0-redbull-4.19-compat.patch",
+    ),
+    "nova_su_session_patch": (
+        "SUKISU_NOVA_SU_SESSION_PATCH_FILE",
+        "sukisu-nova-v3.0.0-redbull-4.19-su-session.patch",
     ),
     "sukisu_v420_manual_functional_callsites_patch": (
         "SUKISU_V420_MANUAL_FUNCTIONAL_CALLSITES_PATCH_FILE",
@@ -43,22 +69,6 @@ PATCHES = {
         "KERNEL_SETNS_HELPER_PATCH_FILE",
         "redbull-kernel-4.19-setns-helper.patch",
     ),
-    "sukisu_v420_manual_hooks_patch": (
-        "SUKISU_V420_MANUAL_HOOKS_PATCH_FILE",
-        "sukisu-v4.2.0-redbull-4.19-manual-hooks.patch",
-    ),
-    "sukisu_v420_manual_exec_runtime_patch": (
-        "SUKISU_V420_MANUAL_EXEC_RUNTIME_PATCH_FILE",
-        "sukisu-v4.2.0-redbull-4.19-manual-exec-runtime.patch",
-    ),
-    "sukisu_v420_manual_bootstrap_patch": (
-        "SUKISU_V420_MANUAL_BOOTSTRAP_PATCH_FILE",
-        "sukisu-v4.2.0-redbull-4.19-manual-bootstrap.patch",
-    ),
-    "sukisu_v420_manual_adb_root_patch": (
-        "SUKISU_V420_MANUAL_ADB_ROOT_PATCH_FILE",
-        "sukisu-v4.2.0-redbull-4.19-manual-adb-root.patch",
-    ),
     "sukisu_v420_manual_adb_root_callsite_patch": (
         "SUKISU_V420_MANUAL_ADB_ROOT_CALLSITE_PATCH_FILE",
         "sukisu-v4.2.0-redbull-4.19-manual-adb-root-callsite.patch",
@@ -71,113 +81,9 @@ PATCHES = {
         "SUKISU_V420_MANUAL_SETRESUID_PATCH_FILE",
         "sukisu-v4.2.0-redbull-4.19-manual-setresuid.patch",
     ),
-    "sukisu_v420_manual_supercall_patch": (
-        "SUKISU_V420_MANUAL_SUPERCALL_PATCH_FILE",
-        "sukisu-v4.2.0-redbull-4.19-manual-supercall.patch",
-    ),
-    "sukisu_v420_manual_reboot_handler_patch": (
-        "SUKISU_V420_MANUAL_REBOOT_HANDLER_PATCH_FILE",
-        "sukisu-v4.2.0-redbull-4.19-manual-reboot-handler.patch",
-    ),
     "sukisu_v420_manual_reboot_callsite_patch": (
         "SUKISU_V420_MANUAL_REBOOT_CALLSITE_PATCH_FILE",
         "sukisu-v4.2.0-redbull-4.19-manual-reboot-callsite.patch",
-    ),
-    "sukisu_v420_manual_kprobes_off_patch": (
-        "SUKISU_V420_MANUAL_KPROBES_OFF_PATCH_FILE",
-        "sukisu-v4.2.0-redbull-4.19-manual-kprobes-off.patch",
-    ),
-    "sukisu_v420_redbull_compat_patch": (
-        "SUKISU_V420_REDBULL_COMPAT_PATCH_FILE",
-        "sukisu-v4.2.0-redbull-4.19-module-import-ns.patch",
-    ),
-    "sukisu_v420_sucompat_pgtable_patch": (
-        "SUKISU_V420_SUCOMPAT_PGTABLE_PATCH_FILE",
-        "sukisu-v4.2.0-redbull-4.19-sucompat-pgtable.patch",
-    ),
-    "sukisu_v420_nofault_patch": (
-        "SUKISU_V420_NOFAULT_PATCH_FILE",
-        "sukisu-v4.2.0-redbull-4.19-nofault-api.patch",
-    ),
-    "sukisu_v420_user_nofault_patch": (
-        "SUKISU_V420_USER_NOFAULT_PATCH_FILE",
-        "sukisu-v4.2.0-redbull-4.19-user-nofault-api.patch",
-    ),
-    "sukisu_v420_selinux_cred_patch": (
-        "SUKISU_V420_SELINUX_CRED_PATCH_FILE",
-        "sukisu-v4.2.0-redbull-4.19-selinux-cred.patch",
-    ),
-    "sukisu_v420_file_wrapper_patch": (
-        "SUKISU_V420_FILE_WRAPPER_PATCH_FILE",
-        "sukisu-v4.2.0-redbull-4.19-file-wrapper.patch",
-    ),
-    "sukisu_v420_evolution_file_wrapper_patch": (
-        "SUKISU_V420_EVOLUTION_FILE_WRAPPER_PATCH_FILE",
-        "sukisu-v4.2.0-evolution-4.19-file-wrapper-lsm-blob.patch",
-    ),
-    "sukisu_v420_seccomp_patch": (
-        "SUKISU_V420_SECCOMP_PATCH_FILE",
-        "sukisu-v4.2.0-redbull-4.19-seccomp-native-nr.patch",
-    ),
-    "sukisu_v420_seccomp_disable_old_patch": (
-        "SUKISU_V420_SECCOMP_DISABLE_OLD_PATCH_FILE",
-        "sukisu-v4.2.0-redbull-4.19-seccomp-disable-old.patch",
-    ),
-    "sukisu_v420_mount_header_patch": (
-        "SUKISU_V420_MOUNT_HEADER_PATCH_FILE",
-        "sukisu-v4.2.0-redbull-4.19-su-mount-header.patch",
-    ),
-    "sukisu_v420_fsnotify_patch": (
-        "SUKISU_V420_FSNOTIFY_PATCH_FILE",
-        "sukisu-v4.2.0-redbull-4.19-fsnotify.patch",
-    ),
-    "sukisu_v420_allowlist_patch": (
-        "SUKISU_V420_ALLOWLIST_PATCH_FILE",
-        "sukisu-v4.2.0-redbull-4.19-allowlist-api.patch",
-    ),
-    "sukisu_v420_seccomp_filter_count_patch": (
-        "SUKISU_V420_SECCOMP_FILTER_COUNT_PATCH_FILE",
-        "sukisu-v4.2.0-redbull-4.19-seccomp-filter-count.patch",
-    ),
-    "sukisu_v420_seccomp_release_patch": (
-        "SUKISU_V420_SECCOMP_RELEASE_PATCH_FILE",
-        "sukisu-v4.2.0-redbull-4.19-seccomp-release.patch",
-    ),
-    "sukisu_v420_selinux_policy_patch": (
-        "SUKISU_V420_SELINUX_POLICY_PATCH_FILE",
-        "sukisu-v4.2.0-redbull-4.19-selinux-policy.patch",
-    ),
-    "sukisu_v420_selinux_sepolicy_api_patch": (
-        "SUKISU_V420_SELINUX_SEPOLICY_API_PATCH_FILE",
-        "sukisu-v4.2.0-redbull-4.19-selinux-sepolicy-api.patch",
-    ),
-    "sukisu_v420_minmax_header_patch": (
-        "SUKISU_V420_MINMAX_HEADER_PATCH_FILE",
-        "sukisu-v4.2.0-redbull-4.19-minmax-header.patch",
-    ),
-    "sukisu_v420_tasklist_api_patch": (
-        "SUKISU_V420_TASKLIST_API_PATCH_FILE",
-        "sukisu-v4.2.0-redbull-4.19-tasklist-api.patch",
-    ),
-    "sukisu_v420_task_work_notify_patch": (
-        "SUKISU_V420_TASK_WORK_NOTIFY_PATCH_FILE",
-        "sukisu-v4.2.0-redbull-4.19-task-work-notify.patch",
-    ),
-    "sukisu_v420_selinux_hide_disabled_patch": (
-        "SUKISU_V420_SELINUX_HIDE_DISABLED_PATCH_FILE",
-        "sukisu-v4.2.0-redbull-4.19-selinux-hide-disabled.patch",
-    ),
-    "sukisu_v420_cpu_spoof_clocksource_patch": (
-        "SUKISU_V420_CPU_SPOOF_CLOCKSOURCE_PATCH_FILE",
-        "sukisu-v4.2.0-redbull-4.19-cpu-spoof-clocksource.patch",
-    ),
-    "sukisu_v420_susfs_kernel_patch": (
-        "SUKISU_V420_SUSFS_KERNEL_PATCH_FILE",
-        "sukisu-v4.2.0-susfs-kernel.patch",
-    ),
-    "sukisu_v420_susfs_prctl_handler_patch": (
-        "SUKISU_V420_SUSFS_PRCTL_HANDLER_PATCH_FILE",
-        "sukisu-v4.2.0-susfs-prctl-handler.patch",
     ),
     "sukisu_v420_susfs_reboot_callsite_patch": (
         "SUKISU_V420_SUSFS_REBOOT_CALLSITE_PATCH_FILE",
@@ -186,30 +92,6 @@ PATCHES = {
     "sukisu_v420_susfs_prctl_callsite_patch": (
         "SUKISU_V420_SUSFS_PRCTL_CALLSITE_PATCH_FILE",
         "sukisu-v4.2.0-redbull-4.19-susfs-prctl-callsite.patch",
-    ),
-    "sukisu_v420_namespace_api_patch": (
-        "SUKISU_V420_NAMESPACE_API_PATCH_FILE",
-        "sukisu-v4.2.0-redbull-4.19-namespace-api.patch",
-    ),
-    "sukisu_v420_driver_version_patch": (
-        "SUKISU_V420_DRIVER_VERSION_PATCH_FILE",
-        "sukisu-v4.2.0-driver-version-override.patch",
-    ),
-    "sukisu_compat_patch": (
-        "SUKISU_COMPAT_PATCH_FILE",
-        "sukisu-40922-susfs-v155-prctl.patch",
-    ),
-    "sukisu_legacy_reboot_patch": (
-        "SUKISU_LEGACY_REBOOT_PATCH_FILE",
-        "sukisu-40922-disable-legacy-susfs-reboot.patch",
-    ),
-    "sukisu_current_proc_patch": (
-        "SUKISU_CURRENT_PROC_PATCH_FILE",
-        "sukisu-40922-susfs-current-proc-state.patch",
-    ),
-    "susfs_prctl_hook_patch": (
-        "SUSFS_PRCTL_HOOK_PATCH_FILE",
-        "redbull-kernelsu-susfs-prctl-hook.patch",
     ),
     "susfs_path_validation_patch": (
         "SUSFS_PATH_VALIDATION_PATCH_FILE",
@@ -247,14 +129,6 @@ PATCHES = {
         "SUSFS_STOCK_CALLSITE_STYLE_PATCH_FILE",
         "susfs-1.5.5-stock-callsite-style.patch",
     ),
-    "manual_hooks_patch": (
-        "KSU_MANUAL_HOOKS_PATCH_FILE",
-        "redbull-kernelsu-manual-hooks.patch",
-    ),
-    "setresuid_hook_patch": (
-        "KSU_SETRESUID_HOOK_PATCH_FILE",
-        "redbull-kernelsu-setresuid-hook.patch",
-    ),
 }
 
 
@@ -284,102 +158,6 @@ BASE_PLAN = (
         "all",
     ),
     (
-        "sukisu",
-        "sukisu_v420_redbull_compat_patch",
-        "SukiSU v4.2.0 redbull 4.19 compatibility patch",
-        "all",
-    ),
-    (
-        "sukisu",
-        "sukisu_v420_sucompat_pgtable_patch",
-        "SukiSU v4.2.0 sucompat pgtable compatibility patch",
-        "stock",
-    ),
-    (
-        "sukisu",
-        "sukisu_v420_nofault_patch",
-        "SukiSU v4.2.0 redbull 4.19 nofault API compatibility patch",
-        "stock",
-    ),
-    (
-        "sukisu",
-        "sukisu_v420_user_nofault_patch",
-        "SukiSU v4.2.0 redbull 4.19 user-nofault API compatibility patch",
-        "stock",
-    ),
-    (
-        "sukisu",
-        "sukisu_v420_selinux_cred_patch",
-        "SukiSU v4.2.0 redbull 4.19 SELinux cred compatibility patch",
-        "all",
-    ),
-    (
-        "sukisu",
-        "sukisu_v420_file_wrapper_patch",
-        "SukiSU v4.2.0 redbull 4.19 file-wrapper compatibility patch",
-        "all",
-    ),
-    (
-        "sukisu",
-        "sukisu_v420_evolution_file_wrapper_patch",
-        "SukiSU v4.2.0 Evolution 4.19 SELinux LSM blob offset patch",
-        "evolution",
-    ),
-    (
-        "sukisu",
-        "sukisu_v420_seccomp_patch",
-        "SukiSU v4.2.0 redbull 4.19 seccomp compatibility patch",
-        "all",
-    ),
-    (
-        "sukisu",
-        "sukisu_v420_seccomp_disable_old_patch",
-        "SukiSU v4.2.0 redbull 4.19 old-kernel seccomp fallback patch",
-        "all",
-    ),
-    (
-        "sukisu",
-        "sukisu_v420_mount_header_patch",
-        "SukiSU v4.2.0 redbull 4.19 mount-header compatibility patch",
-        "all",
-    ),
-    (
-        "sukisu",
-        "sukisu_v420_namespace_api_patch",
-        "SukiSU v4.2.0 redbull 4.19 namespace API compatibility patch",
-        "all",
-    ),
-    (
-        "sukisu",
-        "sukisu_v420_driver_version_patch",
-        "SukiSU v4.2.0 pinned Manager driver-version compatibility patch",
-        "all",
-    ),
-    (
-        "sukisu",
-        "sukisu_v420_manual_hooks_patch",
-        "SukiSU v4.2.0 redbull 4.19 manual-hook compatibility patch",
-        "all",
-    ),
-    (
-        "sukisu",
-        "sukisu_v420_manual_exec_runtime_patch",
-        "SukiSU v4.2.0 redbull 4.19 manual exec runtime compatibility patch",
-        "all",
-    ),
-    (
-        "sukisu",
-        "sukisu_v420_manual_bootstrap_patch",
-        "SukiSU v4.2.0 redbull 4.19 deferred manual bootstrap compatibility patch",
-        "all",
-    ),
-    (
-        "sukisu",
-        "sukisu_v420_manual_adb_root_patch",
-        "SukiSU v4.2.0 redbull 4.19 manual ADB Root handler",
-        "all",
-    ),
-    (
         "kernel",
         "sukisu_v420_manual_exec_callsite_patch",
         "SukiSU v4.2.0 redbull 4.19 manual exec callsite compatibility patch",
@@ -392,99 +170,9 @@ BASE_PLAN = (
         "all",
     ),
     (
-        "sukisu",
-        "sukisu_v420_manual_supercall_patch",
-        "SukiSU v4.2.0 redbull 4.19 manual supercall diagnostic guard",
-        "all",
-    ),
-    (
-        "sukisu",
-        "sukisu_v420_manual_reboot_handler_patch",
-        "SukiSU v4.2.0 redbull 4.19 manual reboot handler",
-        "all",
-    ),
-    (
         "kernel",
         "sukisu_v420_manual_reboot_callsite_patch",
         "SukiSU v4.2.0 redbull 4.19 manual reboot callsite",
-        "all",
-    ),
-    (
-        "sukisu",
-        "sukisu_v420_manual_kprobes_off_patch",
-        "SukiSU v4.2.0 redbull 4.19 manual Kprobes-off compatibility patch",
-        "all",
-    ),
-    (
-        "sukisu",
-        "sukisu_v420_fsnotify_patch",
-        "SukiSU v4.2.0 redbull 4.19 fsnotify compatibility patch",
-        "all",
-    ),
-    (
-        "sukisu",
-        "sukisu_v420_allowlist_patch",
-        "SukiSU v4.2.0 redbull 4.19 allowlist API compatibility patch",
-        "all",
-    ),
-    (
-        "sukisu",
-        "sukisu_v420_seccomp_filter_count_patch",
-        "SukiSU v4.2.0 redbull 4.19 seccomp filter-count compatibility patch",
-        "all",
-    ),
-    (
-        "sukisu",
-        "sukisu_v420_seccomp_release_patch",
-        "SukiSU v4.2.0 redbull 4.19 seccomp release compatibility patch",
-        "all",
-    ),
-    (
-        "sukisu",
-        "sukisu_v420_selinux_policy_patch",
-        "SukiSU v4.2.0 redbull 4.19 SELinux policy compatibility patch",
-        "all",
-    ),
-    (
-        "sukisu",
-        "sukisu_v420_selinux_sepolicy_api_patch",
-        "SukiSU v4.2.0 redbull 4.19 SELinux policydb API compatibility patch",
-        "all",
-    ),
-    (
-        "sukisu",
-        "sukisu_v420_minmax_header_patch",
-        "SukiSU v4.2.0 redbull 4.19 minmax header compatibility patch",
-        "all",
-    ),
-    (
-        "sukisu",
-        "sukisu_v420_tasklist_api_patch",
-        "SukiSU v4.2.0 redbull 4.19 tasklist API compatibility patch",
-        "all",
-    ),
-    (
-        "sukisu",
-        "sukisu_v420_task_work_notify_patch",
-        "SukiSU v4.2.0 redbull 4.19 task-work notification compatibility patch",
-        "all",
-    ),
-    (
-        "sukisu",
-        "sukisu_v420_selinux_hide_disabled_patch",
-        "SukiSU v4.2.0 redbull 4.19 SELinux hide disable patch",
-        "all",
-    ),
-    (
-        "sukisu",
-        "sukisu_v420_cpu_spoof_clocksource_patch",
-        "SukiSU v4.2.0 redbull 4.19 CPU spoof clocksource compatibility patch",
-        "all",
-    ),
-    (
-        "sukisu",
-        "sukisu_v420_manual_functional_runtime_patch",
-        "SukiSU manual init actions and classic su runtime",
         "all",
     ),
     (
@@ -497,33 +185,6 @@ BASE_PLAN = (
 
 # The minimal isolation stage uses compile compatibility patches only.
 # Filtering the base plan keeps their shared application order explicit.
-MINIMAL_PATCHES = frozenset(
-    (
-        "kernel_integration_patch",
-        "kernel_namespace_helpers_patch",
-        "kernel_setns_helper_patch",
-        "sukisu_v420_redbull_compat_patch",
-        "sukisu_v420_selinux_cred_patch",
-        "sukisu_v420_file_wrapper_patch",
-        "sukisu_v420_evolution_file_wrapper_patch",
-        "sukisu_v420_seccomp_patch",
-        "sukisu_v420_seccomp_disable_old_patch",
-        "sukisu_v420_mount_header_patch",
-        "sukisu_v420_namespace_api_patch",
-        "sukisu_v420_fsnotify_patch",
-        "sukisu_v420_allowlist_patch",
-        "sukisu_v420_seccomp_filter_count_patch",
-        "sukisu_v420_seccomp_release_patch",
-        "sukisu_v420_selinux_policy_patch",
-        "sukisu_v420_selinux_sepolicy_api_patch",
-        "sukisu_v420_minmax_header_patch",
-        "sukisu_v420_tasklist_api_patch",
-        "sukisu_v420_task_work_notify_patch",
-        "sukisu_v420_selinux_hide_disabled_patch",
-        "sukisu_v420_cpu_spoof_clocksource_patch",
-    )
-)
-MINIMAL_PLAN = tuple(entry for entry in BASE_PLAN if entry[1] in MINIMAL_PATCHES)
 
 SUSFS_PLAN = (
     (
@@ -575,18 +236,6 @@ SUSFS_PLAN = (
         "all",
     ),
     (
-        "sukisu",
-        "sukisu_v420_susfs_kernel_patch",
-        "SukiSU v4.2.0 SUSFS kernel compatibility layer",
-        "all",
-    ),
-    (
-        "sukisu",
-        "sukisu_v420_susfs_prctl_handler_patch",
-        "SukiSU v4.2.0 SUSFS legacy helper prctl handler",
-        "all",
-    ),
-    (
         "kernel",
         "sukisu_v420_susfs_reboot_callsite_patch",
         "SukiSU v4.2.0 SUSFS reboot syscall callsite",
@@ -599,269 +248,6 @@ SUSFS_PLAN = (
         "all",
     ),
 )
-
-LEGACY_PLAN = (
-    (
-        "kernel",
-        "susfs_stock_callsite_style_patch",
-        "SUSFS 1.5.5 stock callsite formatting",
-        "all",
-    ),
-    (
-        "kernel",
-        "susfs_path_validation_patch",
-        "SUSFS 1.5.5 user pathname validation",
-        "all",
-    ),
-    (
-        "kernel",
-        "susfs_concurrency_patch",
-        "SUSFS 1.5.5 concurrency and lifetime fixes",
-        "all",
-    ),
-    (
-        "kernel",
-        "susfs_callsite_safety_patch",
-        "SUSFS 1.5.5 callsite safety fixes",
-        "all",
-    ),
-    (
-        "kernel",
-        "susfs_correctness_patch",
-        "SUSFS 1.5.5 inode lifecycle and spoofing correctness fixes",
-        "all",
-    ),
-    (
-        "kernel",
-        "susfs_kstat_forward_patch",
-        "SUSFS KSTAT struct forward declaration",
-        "all",
-    ),
-    (
-        "kernel",
-        "kernel_integration_patch",
-        "Redfin KernelSU Kconfig integration patch",
-        "all",
-    ),
-    (
-        "kernel",
-        "manual_hooks_patch",
-        "KernelSU MANUAL_HOOK call sites for redbull 4.19",
-        "all",
-    ),
-    (
-        "kernel",
-        "setresuid_hook_patch",
-        "KernelSU setresuid hook for Manager seccomp handoff",
-        "all",
-    ),
-    (
-        "kernel",
-        "susfs_prctl_hook_patch",
-        "SUSFS 1.5.5 prctl call site for redbull 4.19",
-        "all",
-    ),
-    ("sukisu", "sukisu_compat_patch", "Pinned SukiSU SUSFS 1.5.5 prctl adapter", "all"),
-    (
-        "sukisu",
-        "sukisu_legacy_reboot_patch",
-        "Removal of incompatible SukiSU legacy SUSFS reboot ABI",
-        "all",
-    ),
-    (
-        "sukisu",
-        "sukisu_current_proc_patch",
-        "SukiSU SUSFS current-process state adapter",
-        "all",
-    ),
-)
-
-
-def base_lock(self):
-    fields = {}
-    fields["SUKISU_REPO"] = "https://github.com/SukiSU-Ultra/SukiSU-Ultra.git"
-    fields["SUKISU_REF"] = self.sukisu_ref
-    fields["SUKISU_DRIVER_VERSION"] = self.env.get("SUKISU_DRIVER_VERSION") or "unset"
-    fields["SUSFS_REPO"] = "https://gitlab.com/simonpunk/susfs4ksu.git"
-    fields["SUSFS_REF"] = self.susfs_ref
-    fields["INTEGRATION_MODE"] = "sukisu-v4.2.0-base-manager"
-    fields["SUKISU_V420_MANUAL_SUPERCALL_PATCH"] = (
-        "patches/sukisu-v4.2.0-redbull-4.19-manual-supercall.patch"
-    )
-    fields["SUKISU_V420_MANUAL_HOOKS_PATCH_SHA256"] = self.patch_hash(
-        "sukisu_v420_manual_hooks_patch"
-    )
-    if self.target == "evolution":
-        fields["SUKISU_V420_EVOLUTION_FILE_WRAPPER_PATCH_SHA256"] = self.patch_hash(
-            "sukisu_v420_evolution_file_wrapper_patch"
-        )
-    fields["SUKISU_V420_MANUAL_EXEC_RUNTIME_PATCH_SHA256"] = self.patch_hash(
-        "sukisu_v420_manual_exec_runtime_patch"
-    )
-    fields["SUKISU_V420_MANUAL_EXEC_RUNTIME_PATCH"] = (
-        "patches/sukisu-v4.2.0-redbull-4.19-manual-exec-runtime.patch"
-    )
-    fields["SUKISU_V420_MANUAL_BOOTSTRAP_PATCH"] = (
-        "patches/sukisu-v4.2.0-redbull-4.19-manual-bootstrap.patch"
-    )
-    fields["SUKISU_V420_MANUAL_ADB_ROOT_PATCH_SHA256"] = self.patch_hash(
-        "sukisu_v420_manual_adb_root_patch"
-    )
-    fields["SUKISU_V420_MANUAL_ADB_ROOT_CALLSITE_PATCH_SHA256"] = self.patch_hash(
-        "sukisu_v420_manual_adb_root_callsite_patch"
-    )
-    fields["SUKISU_V420_MANUAL_EXEC_CALLSITE_PATCH"] = (
-        "patches/sukisu-v4.2.0-redbull-4.19-manual-exec-callsite.patch"
-    )
-    fields["SUKISU_V420_SECCOMP_DISABLE_OLD_PATCH"] = (
-        "patches/sukisu-v4.2.0-redbull-4.19-seccomp-disable-old.patch"
-    )
-    fields["SUKISU_V420_MANUAL_REBOOT_HANDLER_PATCH"] = (
-        "patches/sukisu-v4.2.0-redbull-4.19-manual-reboot-handler.patch"
-    )
-    fields["SUKISU_V420_MANUAL_REBOOT_CALLSITE_PATCH"] = (
-        "patches/sukisu-v4.2.0-redbull-4.19-manual-reboot-callsite.patch"
-    )
-    fields["SUKISU_V420_MANUAL_KPROBES_OFF_PATCH"] = (
-        "patches/sukisu-v4.2.0-redbull-4.19-manual-kprobes-off.patch"
-    )
-    fields["SUSFS"] = "not-integrated"
-    fields["SUKISU_V420_DRIVER_VERSION_PATCH"] = (
-        "patches/sukisu-v4.2.0-driver-version-override.patch"
-    )
-    return fields
-
-
-def minimal_lock(self):
-    fields = {}
-    fields["SUKISU_REPO"] = "https://github.com/SukiSU-Ultra/SukiSU-Ultra.git"
-    fields["SUKISU_REF"] = self.sukisu_ref
-    fields["INTEGRATION_MODE"] = "sukisu-v4.2.0-kprobes-minimal"
-    fields["SUSFS"] = "not-integrated"
-    fields["RUNTIME_HOOKS"] = "upstream-kprobes-only"
-    fields["SUKISU_V420_EVOLUTION_FILE_WRAPPER_PATCH_SHA256"] = self.patch_hash(
-        "sukisu_v420_evolution_file_wrapper_patch"
-    )
-    return fields
-
-
-def susfs_lock(self):
-    fields = {}
-    fields["SUKISU_REPO"] = "https://github.com/SukiSU-Ultra/SukiSU-Ultra.git"
-    fields["SUKISU_REF"] = self.sukisu_ref
-    fields["SUKISU_DRIVER_VERSION"] = self.env.get("SUKISU_DRIVER_VERSION") or "unset"
-    fields["SUSFS_REPO"] = "https://gitlab.com/simonpunk/susfs4ksu.git"
-    fields["SUSFS_REF"] = self.susfs_ref
-    if self.target == "evolution":
-        fields["SUSFS_KERNEL_PATCH"] = (
-            "patches/susfs-1.5.5-evolution-4.19.325-combined.patch"
-        )
-        fields["SUSFS_KERNEL_PATCH_SHA256"] = self.patch_hash(
-            "susfs_evolution_combined_patch"
-        )
-    else:
-        fields["SUSFS_KERNEL_PATCH"] = (
-            "kernel_patches/50_add_susfs_in_kernel-4.19.patch"
-        )
-        fields["SUSFS_KERNEL_PATCH_SHA256"] = self.upstream_hash()
-        fields["SUSFS_STOCK_CALLSITE_STYLE_PATCH_SHA256"] = self.patch_hash(
-            "susfs_stock_callsite_style_patch"
-        )
-    fields["INTEGRATION_MODE"] = "sukisu-v4.2.0-susfs-dual-abi"
-    fields["SUSFS"] = "v1.5.5-integrated"
-    fields["SUSFS_USERSPACE_ABI"] = "reboot(0xDEADBEEF,0xFAFAFAFA,cmd,payload)"
-    fields["SUSFS_LEGACY_HELPER_ABI"] = "prctl(0xDEADBEEF,cmd,payload,NULL,&err)"
-    fields["SUSFS_PATH_VALIDATION_PATCH_SHA256"] = self.patch_hash(
-        "susfs_path_validation_patch"
-    )
-    fields["SUSFS_CONCURRENCY_PATCH_SHA256"] = self.patch_hash(
-        "susfs_concurrency_patch"
-    )
-    fields["SUSFS_CALLSITE_SAFETY_PATCH_SHA256"] = self.patch_hash(
-        "susfs_callsite_safety_patch"
-    )
-    fields["SUSFS_CORRECTNESS_PATCH_SHA256"] = self.patch_hash(
-        "susfs_correctness_patch"
-    )
-    fields["SUSFS_KSTAT_FORWARD_PATCH_SHA256"] = self.patch_hash(
-        "susfs_kstat_forward_patch"
-    )
-    fields["SUSFS_REBOOT_ABI_PATCH_SHA256"] = self.patch_hash("susfs_reboot_abi_patch")
-    fields["SUSFS_REBOOT_ABI_HOOK_PATCH_SHA256"] = self.patch_hash(
-        "susfs_reboot_abi_hook_patch"
-    )
-    fields["SUKISU_SUSFS_KERNEL_PATCH_SHA256"] = self.patch_hash(
-        "sukisu_v420_susfs_kernel_patch"
-    )
-    fields["SUKISU_SUSFS_PRCTL_HANDLER_PATCH_SHA256"] = self.patch_hash(
-        "sukisu_v420_susfs_prctl_handler_patch"
-    )
-    fields["SUKISU_SUSFS_REBOOT_CALLSITE_PATCH_SHA256"] = self.patch_hash(
-        "sukisu_v420_susfs_reboot_callsite_patch"
-    )
-    fields["SUKISU_V420_MANUAL_ADB_ROOT_PATCH_SHA256"] = self.patch_hash(
-        "sukisu_v420_manual_adb_root_patch"
-    )
-    fields["SUKISU_V420_MANUAL_ADB_ROOT_CALLSITE_PATCH_SHA256"] = self.patch_hash(
-        "sukisu_v420_manual_adb_root_callsite_patch"
-    )
-    if self.target == "evolution":
-        fields["SUKISU_V420_EVOLUTION_FILE_WRAPPER_PATCH_SHA256"] = self.patch_hash(
-            "sukisu_v420_evolution_file_wrapper_patch"
-        )
-    fields["SUKISU_V420_SELINUX_SEPOLICY_API_PATCH_SHA256"] = self.patch_hash(
-        "sukisu_v420_selinux_sepolicy_api_patch"
-    )
-    fields["SUKISU_SUSFS_PRCTL_CALLSITE_PATCH_SHA256"] = self.patch_hash(
-        "sukisu_v420_susfs_prctl_callsite_patch"
-    )
-    fields["SUSFS_UNSUPPORTED_COMMANDS"] = (
-        "ADD_SUS_PATH_LOOP,HIDE_SUS_MOUNTS_FOR_NON_SU_PROCS,ENABLE_AVC_LOG_SPOOFING,ADD_SUS_MAP"
-    )
-    fields["SUSFS_OPEN_REDIRECT_UID_SCHEME"] = (
-        "2-only (legacy table has no per-UID scheme)"
-    )
-    return fields
-
-
-def legacy_lock(self):
-    return {
-        "SUKISU_REPO": "https://github.com/SukiSU-Ultra/SukiSU-Ultra.git",
-        "SUKISU_REF": self.sukisu_ref,
-        "SUSFS_REPO": "https://gitlab.com/simonpunk/susfs4ksu.git",
-        "SUSFS_REF": self.susfs_ref,
-        "SUSFS_KERNEL_PATCH": "kernel_patches/50_add_susfs_in_kernel-4.19.patch",
-        "SUSFS_STOCK_CALLSITE_STYLE_PATCH_SHA256": self.patch_hash(
-            "susfs_stock_callsite_style_patch"
-        ),
-        "SUSFS_PATH_VALIDATION_PATCH": "patches/susfs-1.5.5-pathname-validation.patch",
-        "SUSFS_PATH_VALIDATION_PATCH_SHA256": self.patch_hash(
-            "susfs_path_validation_patch"
-        ),
-        "SUSFS_CONCURRENCY_PATCH": "patches/susfs-1.5.5-concurrency.patch",
-        "SUSFS_CONCURRENCY_PATCH_SHA256": self.patch_hash("susfs_concurrency_patch"),
-        "SUSFS_CALLSITE_SAFETY_PATCH": "patches/susfs-1.5.5-callsite-safety.patch",
-        "SUSFS_CALLSITE_SAFETY_PATCH_SHA256": self.patch_hash(
-            "susfs_callsite_safety_patch"
-        ),
-        "SUSFS_CORRECTNESS_PATCH": "patches/susfs-1.5.5-correctness.patch",
-        "SUSFS_CORRECTNESS_PATCH_SHA256": self.patch_hash("susfs_correctness_patch"),
-        "SUSFS_KSTAT_FORWARD_PATCH": "patches/susfs-1.5.5-kstat-forward-declaration.patch",
-        "SUSFS_KSTAT_FORWARD_PATCH_SHA256": self.patch_hash(
-            "susfs_kstat_forward_patch"
-        ),
-        "SUSFS_SOURCE_SHA256": "cd117f5a7900048fdf2abf87d70ef65c01c634b2ff6ccf8fe079fbd6766d7251",
-        "SUSFS_PATCHED_SOURCE_SHA256": "29c622bed96ff8307dbc3e243f51041a07035619bbaa1c1b69e3df802adbb89f",
-        "SUSFS_PATCHED_HEADER_SHA256": "e121fab21340c0defccedce4c9a630c2eeafc8bf3df2d514cea1f52ce543d90c",
-        "SUSFS_PRCTL_HOOK_PATCH": "patches/redbull-kernelsu-susfs-prctl-hook.patch",
-        "SUKISU_SUSFS_PRCTL_PATCH": "patches/sukisu-40922-susfs-v155-prctl.patch",
-        "SUKISU_LEGACY_REBOOT_PATCH": "patches/sukisu-40922-disable-legacy-susfs-reboot.patch",
-        "SUKISU_CURRENT_PROC_PATCH": "patches/sukisu-40922-susfs-current-proc-state.patch",
-        "KSU_MANUAL_HOOKS_PATCH": "patches/redbull-kernelsu-manual-hooks.patch",
-        "KSU_SETRESUID_HOOK_PATCH": "patches/redbull-kernelsu-setresuid-hook.patch",
-        "SUKISU_V420_MANUAL_SUPERCALL_PATCH": "patches/sukisu-v4.2.0-redbull-4.19-manual-supercall.patch",
-        "KPM": "disabled",
-    }
 
 
 def sha256_file(path):
@@ -921,10 +307,11 @@ class Integration:
         self.repo = Path(env.get("REPO_ROOT") or "/workspace").resolve()
         self.artifacts = Path(env.get("ARTIFACT_DIR") or self.repo / "artifacts")
         self.target = env.get("BUILD_TARGET") or "stock"
-        self.stage = env.get("EVOLUTION_STAGE") or "susfs"
         if self.target not in ("stock", "evolution"):
             raise ValueError(f"Unsupported build target: {self.target}.")
         self.enabled = env.get("ENABLE_SUSFS") or "0"
+        if self.enabled not in ("0", "1"):
+            raise ValueError("ENABLE_SUSFS must be 0 or 1.")
         self.ksu = self.kernel / "KernelSU"
         self.upstream = self.susfs / "kernel_patches/50_add_susfs_in_kernel-4.19.patch"
         self.patches = {
@@ -934,9 +321,6 @@ class Integration:
 
     def patch_hash(self, name):
         return sha256_file(self.patches[name])
-
-    def upstream_hash(self):
-        return sha256_file(self.upstream)
 
     def validate_hash(self, path, expected, description):
         actual = sha256_file(path)
@@ -957,21 +341,7 @@ class Integration:
             self.source / "kernel/setup.sh",
             self.upstream,
         ]
-        # Preserve upfront checks, including the legacy patch inputs. The stock
-        # formatting patch was formerly checked by git only when it was used.
-        required.extend(
-            path
-            for name, path in self.patches.items()
-            if name != "susfs_stock_callsite_style_patch"
-            and (
-                self.target == "evolution"
-                or name
-                not in (
-                    "sukisu_v420_evolution_file_wrapper_patch",
-                    "susfs_evolution_combined_patch",
-                )
-            )
-        )
+        required.extend(self.patches.values())
         for path in required:
             if not path.is_file():
                 raise RuntimeError(f"Required integration input is missing: {path}.")
@@ -991,8 +361,6 @@ class Integration:
                 raise RuntimeError(
                     f"{description} revision mismatch: expected {expected}, got {actual}."
                 )
-        if self.enabled not in ("0", "1"):
-            raise ValueError(f"ENABLE_SUSFS must be 0 or 1, got {self.enabled}.")
         self.validate_sources()
 
     def ensure_sukisu(self):
@@ -1030,11 +398,6 @@ class Integration:
         link.symlink_to("../KernelSU/kernel")
 
     def write_lock(self, fields):
-        if self.sukisu_ref == SUKISU_REF and self.stage != "sukisu-minimal":
-            for suffix in ("runtime", "callsites"):
-                fields[
-                    f"SUKISU_V420_MANUAL_FUNCTIONAL_{suffix.upper()}_PATCH_SHA256"
-                ] = self.patch_hash(f"sukisu_v420_manual_functional_{suffix}_patch")
         self.artifacts.mkdir(parents=True, exist_ok=True)
         (self.artifacts / "sukisu-susfs.lock").write_text(
             "".join(f"{key}={value}\n" for key, value in fields.items()),
@@ -1094,57 +457,134 @@ class Integration:
                 "SUSFS kernel patch does not apply cleanly to this kernel tree."
             )
 
+    def run_nova(self):
+        tagged = git(
+            self.source, "rev-parse", f"refs/tags/{SUKISU_TAG}^{{commit}}", quiet=True
+        ).stdout.strip()
+        if tagged != self.sukisu_ref:
+            raise RuntimeError("SukiSU source does not match the pinned release tag.")
+        self.require_kconfig(self.source, False)
+        self.apply_plan(
+            (
+                (
+                    "kernel",
+                    "kernel_clang21_patch",
+                    "Clang 21 READ_ONCE compatibility",
+                    "all",
+                ),
+            )
+        )
+        if self.target == "evolution":
+            self.apply_plan(
+                (
+                    (
+                        "kernel",
+                        "evolution_build_config_patch",
+                        "Evolution kernel configuration path",
+                        "evolution",
+                    ),
+                    (
+                        "kernel",
+                        "evolution_invalidate_lock_patch",
+                        "Evolution F2FS invalidate lock initialization",
+                        "evolution",
+                    ),
+                    (
+                        "kernel",
+                        "evolution_wlan_status_patch",
+                        "Evolution WLAN QDF error status",
+                        "evolution",
+                    ),
+                )
+            )
+        kernel_base = BASE_PLAN
+        self.apply_plan(kernel_base)
+        self.apply_plan(
+            (
+                (
+                    "sukisu",
+                    "nova_compat_patch",
+                    "SukiSU Nova v3.0.0 manual 4.19 adapter",
+                    "all",
+                ),
+                (
+                    "kernel",
+                    "nova_su_session_patch",
+                    "SukiSU Nova scoped su session after exec",
+                    "all",
+                ),
+            )
+        )
+        self.link_driver()
+        self.require_kconfig(self.ksu, True)
+        used = [entry[1] for entry in kernel_base] + [
+            "kernel_clang21_patch",
+            "nova_compat_patch",
+            "nova_su_session_patch",
+        ]
+        if self.enabled == "1":
+            self.install_susfs(evolution=self.target == "evolution")
+            kernel_susfs = SUSFS_PLAN
+            self.apply_plan(kernel_susfs)
+            self.apply_plan(
+                (
+                    (
+                        "kernel",
+                        "susfs_feature_heap_patch",
+                        "SUSFS feature response heap buffer",
+                        "all",
+                    ),
+                )
+            )
+            used.append("susfs_feature_heap_patch")
+            used.extend(
+                entry[1] for entry in kernel_susfs if entry[3] in ("all", self.target)
+            )
+            if self.target == "evolution":
+                used.append("susfs_evolution_combined_patch")
+        fields = {
+            "SUKISU_REPO": "https://github.com/SukiSU-Nova/SukiSU-Nova.git",
+            "SUKISU_TAG": SUKISU_TAG,
+            "SUKISU_REF": self.sukisu_ref,
+            "SUKISU_DRIVER_VERSION": self.env.get("SUKISU_DRIVER_VERSION") or "35000",
+            "SUKISU_UAPI_VERSION": "6",
+            "SUSFS_REF": self.susfs_ref,
+            "ENABLE_SUSFS": self.enabled,
+            "INTEGRATION_MODE": "sukisu-nova-v3.0.0-manual",
+            "MANAGER_PACKAGE": "com.sukisu.nova",
+            "KPM": "disabled",
+            "PREINIT": "disabled (manual init.rc bootstrap)",
+        }
+        if self.target == "evolution":
+            used.append("evolution_build_config_patch")
+            used.append("evolution_invalidate_lock_patch")
+            used.append("evolution_wlan_status_patch")
+        fields["KERNEL_PATCHED_DIFF_SHA256"] = hashlib.sha256(
+            git(self.kernel, "diff", "--binary", "HEAD", quiet=True).stdout.encode()
+        ).hexdigest()
+        if self.enabled == "1":
+            fields["SUSFS_POSTIMAGES_SHA256"] = json.dumps(
+                {
+                    name: hashlib.sha256((self.kernel / name).read_bytes()).hexdigest()
+                    for name in (
+                        "fs/susfs.c",
+                        "fs/susfs_compat.inc",
+                        "include/linux/susfs.h",
+                        "include/linux/susfs_def.h",
+                    )
+                },
+                sort_keys=True,
+            )
+        for name in used:
+            fields[name.upper() + "_SHA256"] = self.patch_hash(name)
+        self.write_lock(fields)
+        print("SukiSU Nova release-tag integration is ready.", flush=True)
+
     def run(self):
         self.validate()
-        if self.sukisu_ref == SUKISU_REF:
-            self.require_kconfig(self.source, False)
-            minimal = self.target == "evolution" and self.stage == "sukisu-minimal"
-            if minimal and self.enabled != "0":
-                raise ValueError(
-                    "Minimal Evolution SukiSU stage must not enable SUSFS."
-                )
-            self.apply_plan(MINIMAL_PLAN if minimal else BASE_PLAN)
-            self.link_driver()
-            self.write_lock(minimal_lock(self) if minimal else base_lock(self))
-            if minimal or self.enabled == "0":
-                print(
-                    "SukiSU Ultra v4.2.0 integration is ready; SUSFS is not integrated.",
-                    flush=True,
-                )
-                return
-            self.install_susfs(evolution=self.target == "evolution")
-            self.apply_plan(SUSFS_PLAN)
-            self.require_kconfig(self.ksu, True)
-            self.validate_sources()
-            self.write_lock(susfs_lock(self))
-            print(
-                "SukiSU v4.2.0 and SUSFS v1.5.5 reboot ABI integration is ready.",
-                flush=True,
-            )
-        else:
-            self.install_susfs()
-            self.apply_plan(LEGACY_PLAN)
-            self.link_driver()
-            self.require_kconfig(self.ksu, True)
-            for relative, expected in (
-                (
-                    "fs/susfs.c",
-                    "29c622bed96ff8307dbc3e243f51041a07035619bbaa1c1b69e3df802adbb89f",
-                ),
-                (
-                    "include/linux/susfs.h",
-                    "e121fab21340c0defccedce4c9a630c2eeafc8bf3df2d514cea1f52ce543d90c",
-                ),
-                (
-                    "include/linux/susfs_def.h",
-                    SOURCE_HASHES["include/linux/susfs_def.h"],
-                ),
-            ):
-                self.validate_hash(
-                    self.kernel / relative, expected, "Patched SUSFS file"
-                )
-            self.write_lock(legacy_lock(self))
-            print("Pinned SukiSU and SUSFS integration is ready.", flush=True)
+        if self.sukisu_ref != SUKISU_REF:
+            raise ValueError("Only the pinned SukiSU Nova release tag is supported.")
+        self.run_nova()
 
 
 def main():

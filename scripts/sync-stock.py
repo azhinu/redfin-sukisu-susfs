@@ -94,6 +94,21 @@ def validate(records):
         names.add(name)
         paths.add(path)
 
+        sparse = record.get("sparse_paths", [])
+        if not isinstance(sparse, list) or any(
+            not isinstance(entry, str)
+            or pathlib.PurePosixPath(entry).is_absolute()
+            or any(part in ("", ".", "..", ".git") for part in entry.split("/"))
+            for entry in sparse
+        ):
+            raise ValueError(f"Invalid sparse paths: {name}")
+        ref = record.get("upstream_ref")
+        if name == "sukisu" and (
+            not isinstance(ref, str)
+            or not re.fullmatch(r"refs/tags/v[0-9]+(?:\.[0-9]+)+", ref)
+        ):
+            raise ValueError("SukiSU must be pinned to a release tag.")
+
         module = modules.get(name)
         if module != {"path": f"deps/{name}", "url": url}:
             raise ValueError(f".gitmodules entry does not match manifest: {name}")
@@ -106,6 +121,10 @@ def validate(records):
             run(*git_command(source, "cat-file", "-e", f"{revision}^{{commit}}"))
         except subprocess.CalledProcessError as error:
             raise ValueError(f"Dependency revision is unavailable: {name}") from error
+        if name == "sukisu":
+            tagged = run(*git_command(source, "rev-parse", f"{ref}^{{commit}}"))
+            if tagged != revision:
+                raise ValueError("SukiSU release tag does not match pinned revision.")
 
         checkout = REPO / "deps" / name
         if (checkout / ".git").exists():
@@ -133,9 +152,9 @@ def validate(records):
         )
 
 
-def stage(record, root):
-    """Clone a pinned dependency into the disposable build tree."""
-    source = repository(record["name"])
+def stage(record, root, source=None):
+    """Materialize a pinned Git tree without copying the source worktree."""
+    source = repository(record["name"]) if source is None else source
     target = root / record["path"]
     if target.is_symlink():
         raise ValueError(f"Dependency destination is a symlink: {target}")
@@ -145,12 +164,33 @@ def stage(record, root):
         shutil.rmtree(target)
     target.parent.mkdir(parents=True, exist_ok=True)
 
-    # Git alternates keep the source object store read-only and avoid multi-GB copies.
-    run("git", "clone", "--shared", "--no-checkout", str(source), str(target))
-    sparse = {"clang": "clang-r416183b", "misc": "linux-x86"}.get(record["name"])
+    # Git disables local clone optimizations for partial repositories. Even
+    # --shared can then fetch the full history and all compiler versions.
+    # Attach the local object store explicitly and materialize only the pin.
+    objects = run(
+        *git_command(
+            source, "rev-parse", "--path-format=absolute", "--git-path", "objects"
+        )
+    )
+    if not pathlib.Path(objects).is_absolute() or "\n" in objects:
+        raise ValueError(f"Invalid dependency object directory: {objects}")
+    run("git", "init", "--quiet", str(target))
+    alternates = target / ".git/objects/info/alternates"
+    alternates.parent.mkdir(parents=True, exist_ok=True)
+    alternates.write_text(objects + "\n")
+    # Alternates share objects, not the source repository's shallow boundary.
+    # Build metadata must not traverse unavailable parents of a pinned snapshot.
+    (target / ".git/shallow").write_text(record["revision"] + "\n")
+    run(
+        "git", "-C", str(target), "update-ref", "--no-deref", "HEAD", record["revision"]
+    )
+    ref = record.get("upstream_ref", "")
+    if ref.startswith("refs/tags/"):
+        run("git", "-C", str(target), "update-ref", ref, record["revision"])
+    sparse = record.get("sparse_paths", [])
     if sparse:
-        run("git", "-C", str(target), "sparse-checkout", "set", sparse)
-    run("git", "-C", str(target), "checkout", "--detach", record["revision"])
+        run("git", "-C", str(target), "sparse-checkout", "set", *sparse)
+    run("git", "-C", str(target), "checkout", "--force", "--detach", record["revision"])
     print(f"Staged {record['path']}: {record['revision']}.", flush=True)
 
 
@@ -172,6 +212,18 @@ def clear_stage_root(records, root):
         source_lock.unlink()
 
 
+def records_for_target(records, target):
+    if target == "evolution":
+        # Evolution carries its own kernel and techpacks at its separate pin.
+        return [
+            record
+            for record in records
+            if record["path"] != "private/msm-google"
+            and not record["path"].startswith("private/msm-google/")
+        ]
+    return records
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
@@ -184,6 +236,11 @@ def main(argv=None):
         type=pathlib.Path,
         default=pathlib.Path(os.environ.get("STOCK_ROOT", "/stock")),
         help="disposable writable build root (default: /stock)",
+    )
+    parser.add_argument(
+        "--evolution-source",
+        type=pathlib.Path,
+        help="stage only the configured Evolution commit from this local object store",
     )
     args = parser.parse_args(argv)
 
@@ -199,10 +256,28 @@ def main(argv=None):
             raise ValueError(
                 f"Staging root must be isolated from the repository: {root}"
             )
+        if args.evolution_source is not None:
+            config = (REPO / "configs/evolution-kernel.env").read_text()
+            revision = re.search(
+                r"^EVOLUTION_KERNEL_REVISION=([0-9a-f]{40})$", config, re.M
+            )
+            if revision is None:
+                raise ValueError("Pinned Evolution revision is missing.")
+            stage(
+                {
+                    "name": "evolution-kernel",
+                    "path": "private/msm-google-evolution",
+                    "revision": revision[1],
+                },
+                root,
+                source=args.evolution_source.resolve(),
+            )
+            return 0
         root.mkdir(parents=True, exist_ok=True)
         clear_stage_root(records, root)
         # Parent repositories must be staged before nested kernel submodules.
-        for record in sorted(records, key=lambda item: item["path"].count("/")):
+        selected = records_for_target(records, os.environ.get("BUILD_TARGET", "stock"))
+        for record in sorted(selected, key=lambda item: item["path"].count("/")):
             stage(record, root)
         (root / "source-lock.json").write_text(json.dumps(records, indent=2) + "\n")
         print("Pinned source staging completed.", flush=True)

@@ -1,14 +1,14 @@
 # shellcheck shell=bash
 # The AOSP build framework supplies variables and consumes this configuration.
 # shellcheck disable=SC2034,SC2154
-# Evolution X redbull 4.19.325 kernel with SukiSU Ultra v4.2.0.
+# Evolution X redbull 4.19.325 kernel with SukiSU Nova v3.0.0.
 KERNEL_DIR=private/msm-google-evolution
 # shellcheck disable=SC1090
 . "${ROOT_DIR}/${KERNEL_DIR}/build.config.redbull.vintf"
 
 # Identify the audited SukiSU/SUSFS build separately from the ROM kernel.
-export LOCALVERSION=-redfin-susfs-v420-fix
-export KSU_MANAGER_PACKAGE=com.sukisu.ultra
+export LOCALVERSION=-redfin-nova-v300
+export KSU_PACKAGE_NAME=com.sukisu.nova
 
 # The upstream redbull config hardcodes the AOSP checkout path. Keep the
 # Evolution source isolated from the stock staging path after sourcing it.
@@ -21,6 +21,8 @@ KMI_SYMBOL_LIST_STRICT_MODE=0
 TRIM_NONLISTED_KMI=0
 KMI_ENFORCED=0
 
+CLANG_PREBUILT_BIN=prebuilts-master/clang/host/linux-x86/clang-r574158/bin
+
 BUILD_BOOT_IMG=
 BUILD_INITRAMFS=0
 EXT_MODULES=
@@ -32,6 +34,7 @@ enable_sukisu() {
     -e KSU \
     -e KSU_MANUAL_HOOK \
     -e KSU_MANUAL_SU \
+    -e DEBUG_INFO_DWARF4 \
     -d KPROBES \
     -d KRETPROBES \
     -d FTRACE_SYSCALLS \

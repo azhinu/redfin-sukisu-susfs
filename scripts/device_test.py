@@ -47,21 +47,25 @@ def sha256_file(path):
     return digest.hexdigest()
 
 
-def check_manager_log(log, root_observation=""):
-    if "com.sukisu.ultra:root:0: System.exit called, status: 0" not in log:
+def check_manager_log(log, root_observation="", package="com.sukisu.nova"):
+    process = package + ":root:0"
+    escaped = re.escape(process)
+    if process + ": System.exit called, status: 0" not in log:
         raise RuntimeError("Manager root server did not start and exit successfully.")
     observed_pids = re.findall(r"manager_root_uid=0 pid=(\d+)\b", root_observation)
     observed_success = any(
         re.search(
             r"\s"
             + pid
-            + r"\s+\d+\s+I\s+com\.sukisu\.ultra:root:0: System.exit called, status: 0",
+            + r"\s+\d+\s+I\s+"
+            + escaped
+            + r": System.exit called, status: 0",
             log,
         )
         for pid in observed_pids
     )
     if not observed_success and not re.search(
-        r"PhantomProcessRecord .*com\.sukisu\.ultra:root:0/0\}", log
+        r"PhantomProcessRecord .*" + escaped + r"/0\}", log
     ):
         raise RuntimeError("Android did not report the Manager root server as UID 0.")
     if re.search(
@@ -106,8 +110,10 @@ def zygote64_pid(device):
     return pids[0]
 
 
-def test_manager(device):
-    device.call("shell", "am", "force-stop", "com.sukisu.ultra")
+def test_manager(device, package="com.sukisu.nova"):
+    if package not in ("com.sukisu.ultra", "com.sukisu.nova"):
+        raise ValueError("Unsupported Manager package.")
+    device.call("shell", "am", "force-stop", package)
     device.call("logcat", "-c")
     monitor = """
 (
@@ -128,17 +134,20 @@ monitor_pid=$!
 monkey -p com.sukisu.ultra 1 >/dev/null 2>&1
 wait "$monitor_pid"
 """
+    monitor = monitor.replace("com.sukisu.ultra", package)
     observation = device.call("shell", monitor, check=False).stdout
     time.sleep(8)
     log = device.call("logcat", "-d", "-b", "all").stdout
     pattern = re.compile(
-        r"KernelSU: allow root|RootServerMain|com.sukisu.ultra:root:0: System.exit called, status: 0|"
+        r"KernelSU: allow root|RootServerMain|"
+        + re.escape(package)
+        + r":root:0: System.exit called, status: 0|"
         r"ksud::cli: (command: (Install|Susfs)|Error:)|KsuCli.*Permission denied|Writable dex file"
     )
     lines = [line for line in log.splitlines() if pattern.search(line)]
     print("\n".join(lines[-30:]), flush=True)
     print(observation, end="", flush=True)
-    check_manager_log(log, observation)
+    check_manager_log(log, observation, package)
     print("Manager root server UID 0 and successful exit confirmed.", flush=True)
     if "Susfs { command: Status }" in log and "Susfs { command: Version }" in log:
         print(

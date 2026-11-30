@@ -2,115 +2,140 @@
   {
     "path": "build",
     "repository": "https://android.googlesource.com/kernel/build",
-    "revision": "aa9e9a42c7b058c1d339c7a03f97683b21eb9e35",
-    "name": "build"
+    "revision": "3e3b4fd66446a545a6fde8b5632af4ebe0455252",
+    "name": "build",
+    "upstream_ref": "refs/heads/android-msm-redbull-4.19-android14-qpr3"
   },
   {
     "path": "private/msm-google",
     "repository": "https://android.googlesource.com/kernel/msm",
-    "revision": "7b0944645172e8b690d42f68c8973ccb0ca45730",
-    "name": "kernel"
+    "revision": "500b3a2059c1eec0fec08ec56add06320ea901a8",
+    "name": "kernel",
+    "upstream_ref": "refs/heads/android-msm-redbull-4.19-android14-qpr3"
   },
   {
     "path": "prebuilts-master/misc",
     "repository": "https://android.googlesource.com/platform/prebuilts/misc",
-    "revision": "15560bb32cdb9b47db48eb4865b736df9708a8fe",
-    "name": "misc"
+    "revision": "28b423bbc5d3aec93ba00f8ea05dcc2b3e5b4ad0",
+    "name": "misc",
+    "upstream_ref": "refs/heads/android16-qpr2-release",
+    "sparse_paths": [
+      "linux-x86"
+    ]
   },
   {
     "path": "tools/mkbootimg",
     "repository": "https://android.googlesource.com/platform/system/tools/mkbootimg",
-    "revision": "34bc8bfb493401f7aadbd3b434f9fbfa521e9301",
-    "name": "mkbootimg"
+    "revision": "954bc3ead5e679005fddf3484d247f2557b3c2c9",
+    "name": "mkbootimg",
+    "upstream_ref": "refs/heads/android16-qpr2-release"
   },
   {
     "path": "prebuilts/build-tools",
     "repository": "https://android.googlesource.com/platform/prebuilts/build-tools",
-    "revision": "cfedc16ec3deb680fca6fe2aff44a1837a97b50d",
-    "name": "build-tools"
+    "revision": "412724a805835d89234d67c363f7ada7f5f8a67f",
+    "name": "build-tools",
+    "upstream_ref": "refs/heads/android16-qpr2-release"
   },
   {
     "path": "prebuilts/kernel-build-tools",
     "repository": "https://android.googlesource.com/kernel/prebuilts/build-tools",
-    "revision": "ca5b087f88c0302ff66f59a6f26be663e92baf15",
-    "name": "kernel-build-tools"
+    "revision": "010d8a83d84ced4beef7779453766350db8c08cd",
+    "name": "kernel-build-tools",
+    "upstream_ref": "refs/heads/main"
   },
   {
     "path": "prebuilts/gas/linux-x86",
     "repository": "https://android.googlesource.com/platform/prebuilts/gas/linux-x86",
-    "revision": "b2a189331333e014bfef4c0425b3ef4b74accdd0",
-    "name": "gas"
+    "revision": "592150fc8ae9f48f2e73f390961f32ca6f5f6a9f",
+    "name": "gas",
+    "upstream_ref": "refs/heads/main"
   },
   {
     "path": "private/msm-google/techpack/audio",
     "repository": "https://android.googlesource.com/kernel/msm-extra",
-    "revision": "e867414fa42b483659dd56e5d4f0e6d4f1a5bb9d",
-    "name": "audio"
+    "revision": "bdfbfa8ccbe0413395a8858584a0a9e55cf95f50",
+    "name": "audio",
+    "upstream_ref": "refs/heads/android-msm-redbull-4.19-android14-qpr3"
   },
   {
     "path": "private/msm-google/techpack/camera",
     "repository": "https://android.googlesource.com/kernel/msm-extra/camera-kernel",
-    "revision": "81d1b63026d15e91768527b862ff0becbf900663",
-    "name": "camera"
+    "revision": "1b5298e76bffb7e07d19d0b313e88324537dc9d4",
+    "name": "camera",
+    "upstream_ref": "refs/heads/android-msm-redbull-4.19-android14-qpr3"
   },
   {
     "path": "private/msm-google/techpack/dataipa",
     "repository": "https://android.googlesource.com/kernel/msm-extra/dataipa",
     "revision": "7063b704d5f99d7a8de5cedb490270b1ee8102c4",
-    "name": "dataipa"
+    "name": "dataipa",
+    "upstream_ref": "refs/heads/android-msm-redbull-4.19-android14-qpr3"
   },
   {
     "path": "private/msm-google/techpack/display",
     "repository": "https://android.googlesource.com/kernel/msm-extra/display-drivers",
     "revision": "ca74909cd98764454a2dacf784cda119c45a7f4c",
-    "name": "display"
+    "name": "display",
+    "upstream_ref": "refs/heads/android-msm-redbull-4.19-android14-qpr3"
   },
   {
     "path": "private/msm-google/techpack/video",
     "repository": "https://android.googlesource.com/kernel/msm-extra/video-driver",
     "revision": "44b578f70256623c159580af17452851fba976d8",
-    "name": "video"
+    "name": "video",
+    "upstream_ref": "refs/heads/android-msm-redbull-4.19-android14-qpr3"
   },
   {
     "path": "prebuilts-master/clang/host/linux-x86",
     "repository": "https://android.googlesource.com/platform/prebuilts/clang/host/linux-x86",
-    "revision": "537e01a6ff78760ee5b69597efdbc47bc721058d",
-    "name": "clang"
+    "revision": "9916fb51ccb914d62d35ad9a7b9b21d2ef046928",
+    "name": "clang",
+    "upstream_ref": "refs/heads/android16-qpr2-release",
+    "sparse_paths": [
+      "clang-r574158"
+    ]
   },
   {
     "path": "private/msm-google/arch/arm64/boot/dts/vendor",
     "repository": "https://android.googlesource.com/kernel/msm-extra/devicetree",
     "revision": "afc98e2bb0716a57bf4f8d2b6191378dd7123ce4",
-    "name": "devicetree"
+    "name": "devicetree",
+    "upstream_ref": "refs/heads/android-msm-redbull-4.19-android14-qpr3"
   },
   {
     "path": "private/msm-google/arch/arm64/boot/dts/vendor/qcom/camera",
     "repository": "https://android.googlesource.com/kernel/msm-extra/camera-devicetree",
     "revision": "3d63f4795a04c39ed22a0eb110a808af64c14696",
-    "name": "camera-devicetree"
+    "name": "camera-devicetree",
+    "upstream_ref": "refs/heads/android-msm-redbull-4.19-android14-qpr3"
   },
   {
     "path": "private/msm-google/arch/arm64/boot/dts/vendor/qcom/display",
     "repository": "https://android.googlesource.com/kernel/msm-extra/display-devicetree",
     "revision": "43e15efe49673c877faa88046094bf1dd5389e3a",
-    "name": "display-devicetree"
+    "name": "display-devicetree",
+    "upstream_ref": "refs/heads/android-msm-redbull-4.19-android14-qpr3"
   },
   {
     "name": "sukisu",
     "path": "sources/sukisu",
-    "repository": "https://github.com/SukiSU-Ultra/SukiSU-Ultra.git",
-    "revision": "85eb4a95b8a61d756ecf53b9c5785e48e1b15039"
+    "repository": "https://github.com/SukiSU-Nova/SukiSU-Nova.git",
+    "revision": "c60f21b9e00e35e898f8d21e0612465b76b9beec",
+    "upstream_ref": "refs/tags/v3.0.0"
   },
   {
     "name": "susfs",
     "path": "sources/susfs",
     "repository": "https://gitlab.com/simonpunk/susfs4ksu.git",
-    "revision": "001e69919c6271f690fd00b17e4c721c9e599152"
+    "revision": "001e69919c6271f690fd00b17e4c721c9e599152",
+    "upstream_ref": "refs/heads/kernel-4.19"
   },
   {
     "name": "anykernel",
     "path": "sources/anykernel",
     "repository": "https://github.com/osm0sis/AnyKernel3.git",
-    "revision": "020dfeccf9d7e962a48400fc94d3e451df92eead"
+    "revision": "41f04bdb4ee30a44e429c2c1131d5e8bb32b15f1",
+    "upstream_ref": "refs/heads/master"
   }
 ]

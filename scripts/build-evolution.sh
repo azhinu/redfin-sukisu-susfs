@@ -8,9 +8,9 @@ set -Eeuo pipefail
 repo_root=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 stage=${EVOLUTION_STAGE:-susfs}
 case "$stage" in
-  plain | sukisu-minimal | sukisu | susfs) ;;
+  plain | sukisu | susfs) ;;
   *)
-    printf 'Unsupported Evolution build stage: %s. Use plain, sukisu-minimal, sukisu, or susfs.\n' \
+    printf 'Unsupported Evolution build stage: %s. Use plain, sukisu, or susfs.\n' \
       "$stage" >&2
     exit 1
     ;;
@@ -41,15 +41,13 @@ if [[ "$stage" == susfs ]]; then
 else
   export ENABLE_SUSFS=0
 fi
-export SUKISU_DRIVER_VERSION=${SUKISU_DRIVER_VERSION:-40900}
+export SUKISU_DRIVER_VERSION=${SUKISU_DRIVER_VERSION:-35000}
 export JOBS=${JOBS:-3}
 export SKIP_MRPROPER=${SKIP_MRPROPER:-0}
 export LTO=${LTO:-thin}
-export PACKAGE_ARTIFACT_DIR=${PACKAGE_ARTIFACT_DIR:-/workspace/artifacts/evolution-$stage-v420}
+export PACKAGE_ARTIFACT_DIR=${PACKAGE_ARTIFACT_DIR:-/workspace/artifacts/evolution-$stage-nova-v300}
 if [[ "$stage" == plain ]]; then
   export BUILD_CONFIG=${BUILD_CONFIG:-build.config.redbull.evolution.plain}
-elif [[ "$stage" == sukisu-minimal ]]; then
-  export BUILD_CONFIG=${BUILD_CONFIG:-build.config.redbull.evolution.sukisu-minimal}
 else
   export BUILD_CONFIG=${BUILD_CONFIG:-build.config.redbull.evolution.sukisu}
 fi

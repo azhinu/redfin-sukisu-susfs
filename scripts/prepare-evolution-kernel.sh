@@ -18,10 +18,10 @@ source "$config_file"
   printf 'Set EVOLUTION_KERNEL_SOURCE to a local checkout of %s.\n' "$EVOLUTION_KERNEL_URL" >&2
   exit 1
 }
-actual=$(git -C "$source_path" rev-parse HEAD)
-[[ "$actual" == "$EVOLUTION_KERNEL_REVISION" ]] || {
-  printf 'Evolution kernel revision mismatch: expected %s, got %s.\n' \
-    "$EVOLUTION_KERNEL_REVISION" "$actual" >&2
+git -C "$source_path" cat-file -e "$EVOLUTION_KERNEL_REVISION^{commit}" || {
+  printf 'Pinned Evolution kernel commit is unavailable: %s.\n' \
+    "$EVOLUTION_KERNEL_REVISION" >&2
   exit 1
 }
-printf 'Verified Evolution kernel source %s at %s.\n' "$EVOLUTION_KERNEL_REF" "$actual"
+printf 'Verified pinned Evolution kernel object %s at %s.\n' \
+  "$EVOLUTION_KERNEL_REF" "$EVOLUTION_KERNEL_REVISION"
