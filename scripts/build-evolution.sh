@@ -41,7 +41,6 @@ if [[ "$stage" == susfs ]]; then
 else
   export ENABLE_SUSFS=0
 fi
-export SUKISU_DRIVER_VERSION=${SUKISU_DRIVER_VERSION:-35000}
 export JOBS=${JOBS:-3}
 export SKIP_MRPROPER=${SKIP_MRPROPER:-0}
 export LTO=${LTO:-thin}
@@ -52,7 +51,7 @@ else
   export BUILD_CONFIG=${BUILD_CONFIG:-build.config.redbull.evolution.sukisu}
 fi
 
-python3 scripts/sync-stock.py --validate-only
+python3 scripts/sync-stock.py --fetch-history
 docker compose config --quiet
 mkdir -p artifacts
 docker compose build stock-build

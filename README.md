@@ -44,8 +44,9 @@ Evolution builds require the matching `boot.img`, `vendor_boot.img` and
 `vendor_boot` through bootloader fastboot. A kernel-only AnyKernel ZIP cannot
 update this module ABI.
 
-Use the matching Nova Manager and daemon. Back up the installed images and
-root userspace, verify a temporary boot, and prove a complete rollback before
+Use the [official Nova v3.0.0 Manager](https://github.com/SukiSU-Nova/SukiSU-Nova/releases/download/v3.0.0/SukiSU_Nova_v3.0.0_35000-arm64-v8a-release.apk)
+and matching daemon. Back up the installed images and root userspace,
+verify a temporary boot, and prove a complete rollback before
 permanent installation. Follow the [device procedure](docs/device-testing.md).
 
 ## Development

@@ -546,7 +546,7 @@ class Integration:
             "SUKISU_REPO": "https://github.com/SukiSU-Nova/SukiSU-Nova.git",
             "SUKISU_TAG": SUKISU_TAG,
             "SUKISU_REF": self.sukisu_ref,
-            "SUKISU_DRIVER_VERSION": self.env.get("SUKISU_DRIVER_VERSION") or "35000",
+            "SUKISU_VERSION_SOURCE": "upstream-kbuild",
             "SUKISU_UAPI_VERSION": "6",
             "SUSFS_REF": self.susfs_ref,
             "ENABLE_SUSFS": self.enabled,

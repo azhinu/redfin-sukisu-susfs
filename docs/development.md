@@ -46,17 +46,21 @@ before compilation.
 
 Update submodule gitlinks and `configs/dependencies.json` together. The manifest
 records immutable revisions and upstream refs; SukiSU requires a matching
-release tag. Evolution kernel and OTA inputs are pinned in `configs/*.env`.
+release tag and full tag ancestry. The launchers and build workflows run
+`sync-stock.py --fetch-history` before offline staging. Evolution kernel and
+OTA inputs are pinned in `configs/*.env`.
 
 Staging reads Git objects rather than local worktree edits. This preserves
 reproducibility when a checkout is dirty or has macOS filename collisions.
-Missing pinned objects fail without fetching from the network. For a clean checkout on a case-insensitive host, sparse-checkout exclusions
+Missing pinned objects fail without fetching from the network. For a clean
+checkout on a case-insensitive host, sparse-checkout exclusions
 can omit case-colliding paths; staging still reads the full pinned Git tree.
 Complete source trees are materialized on the container's case-sensitive filesystem.
 
 Partial repositories use local object alternates and explicit shallow
-boundaries. These avoid fetching unrelated compiler versions and let build
-metadata read the pinned commit date without traversing missing parents.
+boundaries, except for SukiSU, whose upstream version calculation requires
+full tag history. Shallow boundaries avoid fetching unrelated compiler versions
+and let build metadata read the pinned commit date without traversing missing parents.
 Container Git trust is restricted to the mounted source repositories.
 
 `apply-sukisu-susfs.py` checks every patch before applying it. An already-applied
@@ -83,6 +87,12 @@ kernel objects and `.thinlto-cache`; no ccache is configured. Use
 `SKIP_MRPROPER=1` only after checking the source pin, configuration and patch
 state. Preserve volumes and recovery artifacts when investigating an interrupted
 build.
+
+If OrbStack stops with Docker reporting `unexpected EOF`, inspect its VM logs
+under `~/.orbstack/log/` before restarting the build. A virtio block
+`StorageFull` error indicates exhausted backing storage even if a later `df`
+shows free space. Check both host and VM capacity; validate cached inputs and
+generated modules before resuming.
 
 Do not edit scripts that a running build is reading. A read-only bind mount
 still reflects host edits. Use an immutable source snapshot when developing

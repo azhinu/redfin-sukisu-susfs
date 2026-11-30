@@ -11,6 +11,23 @@ Kconfig, initialization, task state, SELinux and userspace transports without
 bypassing upstream Manager authentication or root profiles. The active patch
 order is defined in `scripts/apply-sukisu-susfs.py`.
 
+## Version metadata
+
+Keep the upstream SukiSU Kbuild version calculation intact. Its Git count
+requires the complete ancestry of the pinned release tag, not a shallow
+snapshot. Build against that tag and disable queries for the moving upstream
+branch or latest release; do not supply numeric or full-version overrides.
+The lock records the version actually emitted by Kbuild.
+
+Manager APK version codes and Driver version codes need not match. Use the
+unmodified official Manager APK and the original SUSFS version definition;
+never align their displayed versions to bypass compatibility checks. Runtime
+version-spoof settings must remain unset when validating the original versions.
+For tag `v3.0.0`, the complete tag ancestry produces Driver code `30000`;
+the official Manager APK uses `35000`. Verify that
+`/data/adb/ksud extension version-spoof get` reports matching effective and
+default values, with no `/data/adb/ksu/.version_spoof_config` present.
+
 ## Kernel and compiler
 
 - Clang 21 diagnoses legacy `READ_ONCE` and `typecheck` const temporaries.

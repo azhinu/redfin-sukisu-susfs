@@ -25,13 +25,12 @@ docker compose version > /dev/null 2>&1 || {
 git submodule status --recursive > /dev/null
 
 export ENABLE_SUSFS=1
-export SUKISU_DRIVER_VERSION=35000
 export JOBS=${JOBS:-3}
 export SKIP_MRPROPER=${SKIP_MRPROPER:-0}
 export LTO=${LTO:-thin}
 export PACKAGE_ARTIFACT_DIR=/workspace/artifacts/susfs-sukisu-nova-v300
 
-python3 scripts/sync-stock.py --validate-only
+python3 scripts/sync-stock.py --fetch-history
 docker compose config --quiet
 mkdir -p artifacts
 docker compose build stock-build

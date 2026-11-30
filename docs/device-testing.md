@@ -147,3 +147,7 @@ abort or a Codec2/Scudo abort in `media.swcodec` is a separate observation from
 a NeoZygisk crash; check service recovery and reproduce before assigning cause.
 The memcg negative-LRU warning has also occurred without this root stack;
 preserve it rather than changing accounting without a controlled comparison.
+A `kthread_mod_delayed_work` warning with `sde_encoder_resource_control` in
+the backtrace identifies display work scheduling. It has appeared in the
+baseline too; preserve the trace and compare boots before attributing it to
+the root stack.

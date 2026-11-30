@@ -33,6 +33,67 @@ class SyncStockTest(unittest.TestCase):
             sync_stock.repository("kernel"), self.repo / ".git" / "modules" / "kernel"
         )
 
+    def test_complete_tag_history_is_preserved_and_shallow_input_is_rejected(self):
+        source = self.repo / "history"
+
+        def git(*args):
+            return subprocess.check_output(
+                ["git", "-C", str(source), *args], text=True
+            ).strip()
+
+        subprocess.run(["git", "init", "-q", str(source)], check=True)
+        for _ in range(2):
+            git(
+                "-c",
+                "user.name=Test",
+                "-c",
+                "user.email=test@example.invalid",
+                "commit",
+                "--allow-empty",
+                "-qm",
+                "Version history",
+            )
+        git(
+            "-c",
+            "user.name=Test",
+            "-c",
+            "user.email=test@example.invalid",
+            "tag",
+            "-a",
+            "v3.0.0",
+            "-m",
+            "Release tag",
+        )
+        record = {
+            "name": "sukisu",
+            "path": "sources/sukisu",
+            "revision": git("rev-parse", "HEAD"),
+            "upstream_ref": "refs/tags/v3.0.0",
+            "full_history": True,
+        }
+        root = (self.repo / "stage").resolve()
+        with contextlib.redirect_stdout(io.StringIO()):
+            sync_stock.stage(record, root, source=source)
+        target = root / record["path"]
+        self.assertFalse((target / ".git/shallow").exists())
+        self.assertEqual(
+            subprocess.check_output(
+                ["git", "-C", str(target), "rev-list", "--count", "v3.0.0"], text=True
+            ).strip(),
+            "2",
+        )
+        self.assertEqual(
+            subprocess.check_output(
+                ["git", "-C", str(target), "rev-parse", "v3.0.0"], text=True
+            ).strip(),
+            git("rev-parse", "v3.0.0"),
+        )
+        (target / "preserve").write_text("Existing build tree")
+        (source / ".git/shallow").write_text(record["revision"] + "\n")
+        with self.assertRaisesRegex(ValueError, "full tag history"):
+            sync_stock.stage(record, root, source=source)
+        self.assertEqual((target / "preserve").read_text(), "Existing build tree")
+
     def test_partial_source_stages_the_pin_without_copying_local_edits(self):
         source = (self.repo / "source").resolve()
         subprocess.run(["git", "init", "-q", str(source)], check=True)
@@ -77,6 +138,9 @@ class SyncStockTest(unittest.TestCase):
             "revision": revision,
             "upstream_ref": "refs/tags/v3.0.0",
         }
+        subprocess.run(
+            ["git", "-C", str(source), "tag", "v3.0.0", revision], check=True
+        )
         root = (self.repo / "stage").resolve()
         with mock.patch.object(
             sync_stock, "repository", return_value=source

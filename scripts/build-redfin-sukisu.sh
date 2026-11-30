@@ -105,11 +105,6 @@ export SUSFS_SOURCE_DIR=/stock/sources/susfs
 export ANYKERNEL_SOURCE_DIR=/stock/sources/anykernel
 export SUKISU_EXPECTED_REF="$sukisu_ref"
 export SUSFS_EXPECTED_REF="$susfs_ref"
-export SUKISU_DRIVER_VERSION=${SUKISU_DRIVER_VERSION:-35000}
-[[ "$SUKISU_DRIVER_VERSION" =~ ^[0-9]+$ ]] || {
-  printf 'SukiSU driver version must be numeric: %s.\n' "$SUKISU_DRIVER_VERSION" >&2
-  exit 1
-}
 export ENABLE_SUSFS=${ENABLE_SUSFS:-0}
 [[ "$ENABLE_SUSFS" == 0 || "$ENABLE_SUSFS" == 1 ]] || {
   printf 'ENABLE_SUSFS must be 0 or 1, got %s.\n' "$ENABLE_SUSFS" >&2
@@ -216,8 +211,13 @@ bash build/build.sh -j"${JOBS:-3}" \
   LLVM_NM="$toolchain_bin/llvm-nm" \
   OBJCOPY="$toolchain_bin/llvm-objcopy" OBJDUMP="$toolchain_bin/llvm-objdump" \
   READELF="$toolchain_bin/llvm-readelf" STRIP="$toolchain_bin/llvm-strip" \
-  KSU_GITHUB_VERSION= KSU_GITHUB_VERSION_COMMIT= LOCAL_GIT_EXISTS=0 \
-  KSU_VERSION_OVERRIDE="$SUKISU_DRIVER_VERSION" 2>&1 | tee "$artifact_dir/build.log"
+  REPO_BRANCH="$(python3 -c 'import json; print(next(d["upstream_ref"] for d in json.load(open("/workspace/configs/dependencies.json")) if d["name"] == "sukisu"))')" \
+  GITHUB_COMMITS= KSU_GITHUB_VER= 2>&1 | tee "$artifact_dir/build.log"
+
+if [[ "$target" != evolution || "$build_stage" != plain ]]; then
+  python3 /workspace/scripts/record-sukisu-version.py \
+    --build-log "$artifact_dir/build.log" --lock "$OUT_DIR/sukisu-susfs.lock"
+fi
 
 kernel_out="$OUT_DIR/${KERNEL_DIR#/stock/}"
 cp "$kernel_out/arch/arm64/boot/Image.lz4" "$artifact_dir/Image.lz4"

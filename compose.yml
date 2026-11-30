@@ -18,7 +18,6 @@ services:
       SKIP_MRPROPER: ${SKIP_MRPROPER:-0}
       BUILD_TARGET: ${BUILD_TARGET:-stock}
       EVOLUTION_STAGE: ${EVOLUTION_STAGE:-susfs}
-      SUKISU_DRIVER_VERSION: ${SUKISU_DRIVER_VERSION:-35000}
       ENABLE_SUSFS: ${ENABLE_SUSFS:-0}
       PACKAGE_ARTIFACT_DIR: ${PACKAGE_ARTIFACT_DIR:-/workspace/artifacts/stock-sukisu}
       LTO: ${LTO:-thin}

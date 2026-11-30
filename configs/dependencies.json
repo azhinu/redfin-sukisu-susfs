@@ -122,7 +122,8 @@
     "path": "sources/sukisu",
     "repository": "https://github.com/SukiSU-Nova/SukiSU-Nova.git",
     "revision": "c60f21b9e00e35e898f8d21e0612465b76b9beec",
-    "upstream_ref": "refs/tags/v3.0.0"
+    "upstream_ref": "refs/tags/v3.0.0",
+    "full_history": true
   },
   {
     "name": "susfs",

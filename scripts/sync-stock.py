@@ -66,7 +66,15 @@ def submodules():
     return modules
 
 
-def validate(records):
+def require_full_history(source, revision):
+    if run(*git_command(source, "rev-parse", "--is-shallow-repository")) != "false":
+        raise ValueError(
+            "SukiSU versioning requires full tag history; run --fetch-history first."
+        )
+    run(*git_command(source, "rev-list", "--count", revision))
+
+
+def validate(records, check_history=True):
     """Check manifest, gitlinks, module URLs, and pinned local object stores."""
     modules = submodules()
     names, paths = set(), set()
@@ -95,6 +103,8 @@ def validate(records):
         paths.add(path)
 
         sparse = record.get("sparse_paths", [])
+        if not isinstance(record.get("full_history", False), bool):
+            raise ValueError(f"Invalid history requirement: {name}")
         if not isinstance(sparse, list) or any(
             not isinstance(entry, str)
             or pathlib.PurePosixPath(entry).is_absolute()
@@ -121,10 +131,12 @@ def validate(records):
             run(*git_command(source, "cat-file", "-e", f"{revision}^{{commit}}"))
         except subprocess.CalledProcessError as error:
             raise ValueError(f"Dependency revision is unavailable: {name}") from error
-        if name == "sukisu":
+        if name == "sukisu" and check_history:
             tagged = run(*git_command(source, "rev-parse", f"{ref}^{{commit}}"))
             if tagged != revision:
                 raise ValueError("SukiSU release tag does not match pinned revision.")
+        if record.get("full_history") and check_history:
+            require_full_history(source, record["revision"])
 
         checkout = REPO / "deps" / name
         if (checkout / ".git").exists():
@@ -152,9 +164,39 @@ def validate(records):
         )
 
 
+def fetch_history(records):
+    """Fetch required version history explicitly, before offline staging."""
+    for record in records:
+        if not record.get("full_history"):
+            continue
+        source = repository(record["name"])
+        shallow = run(*git_command(source, "rev-parse", "--is-shallow-repository"))
+        tag = subprocess.run(
+            git_command(source, "rev-parse", "--verify", record["upstream_ref"]),
+            capture_output=True,
+            env=GIT_ENV,
+        )
+        if shallow == "false" and tag.returncode == 0:
+            continue
+        subprocess.run(
+            git_command(
+                source,
+                "fetch",
+                "--no-tags",
+                "--filter=blob:none",
+                *(["--unshallow"] if shallow == "true" else []),
+                record["repository"],
+                record["upstream_ref"] + ":" + record["upstream_ref"],
+            ),
+            check=True,
+        )
+
+
 def stage(record, root, source=None):
     """Materialize a pinned Git tree without copying the source worktree."""
     source = repository(record["name"]) if source is None else source
+    if record.get("full_history"):
+        require_full_history(source, record["revision"])
     target = root / record["path"]
     if target.is_symlink():
         raise ValueError(f"Dependency destination is a symlink: {target}")
@@ -180,13 +222,15 @@ def stage(record, root, source=None):
     alternates.write_text(objects + "\n")
     # Alternates share objects, not the source repository's shallow boundary.
     # Build metadata must not traverse unavailable parents of a pinned snapshot.
-    (target / ".git/shallow").write_text(record["revision"] + "\n")
+    if not record.get("full_history"):
+        (target / ".git/shallow").write_text(record["revision"] + "\n")
     run(
         "git", "-C", str(target), "update-ref", "--no-deref", "HEAD", record["revision"]
     )
     ref = record.get("upstream_ref", "")
     if ref.startswith("refs/tags/"):
-        run("git", "-C", str(target), "update-ref", ref, record["revision"])
+        tag = run(*git_command(source, "rev-parse", ref))
+        run("git", "-C", str(target), "update-ref", ref, tag)
     sparse = record.get("sparse_paths", [])
     if sparse:
         run("git", "-C", str(target), "sparse-checkout", "set", *sparse)
@@ -227,6 +271,11 @@ def records_for_target(records, target):
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
+        "--fetch-history",
+        action="store_true",
+        help="fetch full upstream tag history required for versioning, then validate",
+    )
+    parser.add_argument(
         "--validate-only",
         action="store_true",
         help="check pinned submodules without writing build files",
@@ -246,9 +295,12 @@ def main(argv=None):
 
     try:
         records = json.loads(DEPENDENCIES_FILE.read_text())
+        if args.fetch_history:
+            validate(records, check_history=False)
+            fetch_history(records)
         validate(records)
         print(f"Validated {len(records)} pinned local submodules.", flush=True)
-        if args.validate_only:
+        if args.validate_only or args.fetch_history:
             return 0
 
         root = args.stage_root.resolve()

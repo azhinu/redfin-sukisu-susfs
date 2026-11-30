@@ -52,7 +52,7 @@ jobs:
           for script in scripts/*.sh; do
             bash -n "$script"
           done
-          python3 scripts/sync-stock.py --validate-only
+          python3 scripts/sync-stock.py --fetch-history
           docker compose config --quiet
 
       - name: Download and verify Evolution X ROM
@@ -87,7 +87,6 @@ jobs:
           BUILD_CONFIG: build.config.redbull.evolution.sukisu
           JOBS: 3
           SKIP_MRPROPER: 0
-          SUKISU_DRIVER_VERSION: 35000
           ENABLE_SUSFS: 1
           PACKAGE_ARTIFACT_DIR: /workspace/artifacts/evolution-susfs-nova-v300
           EVOLUTION_KERNEL_SOURCE: ${{ runner.temp }}/evolution-kernel
@@ -141,7 +140,7 @@ jobs:
           fi
           source configs/evolution-x-16-redfin.env
           release_title="redfin Evolution X $EVOLUTION_ROM_FILENAME SukiSU + SUSFS $GITHUB_SHA"
-          release_notes="Evolution X $EVOLUTION_ROM_FILENAME boot-template build with pinned SukiSU Nova tag v3.0.0, SUSFS v1.5.5, and driver code 35000.
+          release_notes="Evolution X $EVOLUTION_ROM_FILENAME boot-template build with pinned SukiSU Nova tag v3.0.0, SUSFS v1.5.5, and upstream Driver version metadata.
 
           Publishing requires the exact three CI image hashes to pass the paired temporary-device gate, including actual app root checks.
 

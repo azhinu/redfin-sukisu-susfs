@@ -1,5 +1,4 @@
 diff --git a/kernel/Kbuild b/kernel/Kbuild
-index 12fe07af..2cd8dfb0 100644
 --- a/kernel/Kbuild
 +++ b/kernel/Kbuild
 @@ -1,4 +1,7 @@
@@ -10,7 +9,7 @@ index 12fe07af..2cd8dfb0 100644
  
  kernelsu-objs += feature/kernel_umount.o
  kernelsu-objs += feature/module_blacklist.o
-@@ -64,7 +67,6 @@ kernelsu-objs += supercall/supercall.o
+@@ -64,7 +67,6 @@
  
  kernelsu-objs += feature/adb_root.o
  
@@ -18,7 +17,7 @@ index 12fe07af..2cd8dfb0 100644
  kernelsu-objs += feature/shell_su_adb_only.o
  
  kernelsu-objs += feature/uts_spoof.o
-@@ -132,6 +134,9 @@ ccflags-y += -I$(KSU_KERNEL_DIR) -I$(KSU_KERNEL_DIR)/include
+@@ -132,6 +134,9 @@
  # It is built against the installed UAPI headers of the target kernel
  # (CONFIG_HEADERS_INSTALL, enabled by gki_defconfig).
  KSU_UAPI_INC := $(objtree)/usr/include
@@ -28,7 +27,7 @@ index 12fe07af..2cd8dfb0 100644
  ifneq ($(wildcard $(KSU_UAPI_INC)/linux/unistd.h),)
  kernelsu-objs += preinit/preinit.o
  kernelsu-objs += preinit/blob.o
-@@ -172,38 +177,18 @@ $(warning -- KernelSU: $(KSU_UAPI_INC) not found, preinit disabled)
+@@ -172,6 +177,8 @@
  ccflags-y += -DKSU_NO_PREINIT
  endif
  
@@ -37,45 +36,7 @@ index 12fe07af..2cd8dfb0 100644
  obj-$(CONFIG_KSU) += kernelsu.o
  
  MDIR := $(dir $(abspath $(lastword $(MAKEFILE_LIST))))
- 
--REPO_OWNER  := SukiSU-Nova
--REPO_NAME   := SukiSU-Nova
--REPO_BRANCH := main
--
--VERSION_BASE    := 30000
--VERSION_OFFSET  := 4001
--
--GIT_BIN  := /usr/bin/env PATH="$$PATH":/usr/bin:/usr/local/bin git
--CURL_BIN := /usr/bin/env PATH="$$PATH":/usr/bin:/usr/local/bin curl
--
--KSU_SRC := $(if $(filter $(srctree),$(src)),$(src),$(srctree)/$(src))
--KSU_SRC := $(if $(wildcard $(KSU_SRC)/../.git),$(KSU_SRC),$(MDIR))
--
--git_short_sha    = $(shell cd $(KSU_SRC) && $(GIT_BIN) rev-parse --short=8 HEAD 2>/dev/null)
--git_branch       = $(if $(strip $(KSU_BUILD_REF)),$(KSU_BUILD_REF),$(shell cd $(KSU_SRC) && $(GIT_BIN) rev-parse --abbrev-ref HEAD 2>/dev/null))
--git_commit_count = $(shell cd $(KSU_SRC) && $(GIT_BIN) rev-list --count $(REPO_BRANCH) 2>/dev/null)
--git_latest_tag   = $(shell cd $(KSU_SRC) && $(GIT_BIN) describe --tags --abbrev=0 2>/dev/null | sed 's/^v//')
--
--$(shell cd $(KSU_SRC) 2>/dev/null && [ -f ../.git/shallow ] && $(GIT_BIN) fetch --unshallow 2>/dev/null)
--
--GITHUB_API_BASE  := https://api.github.com/repos/$(REPO_OWNER)/$(REPO_NAME)
--KSU_GITHUB_VER   := $(shell $(CURL_BIN) -s "$(GITHUB_API_BASE)/releases/latest" 2>/dev/null | grep '"tag_name":' | sed -E 's/.*"v?([^"]+)".*/\1/')
--GITHUB_COMMITS   := $(shell $(CURL_BIN) -sI "$(GITHUB_API_BASE)/commits?sha=$(REPO_BRANCH)&per_page=1" 2>/dev/null | grep -i "link:" | sed -n 's/.*page=\([0-9]*\)>; rel="last".*/\1/p')
--LOCAL_COUNT     := $(if $(GITHUB_COMMITS),$(GITHUB_COMMITS),$(git_commit_count))
--KSU_VERSION     := $(if $(LOCAL_COUNT),$(shell expr $(VERSION_BASE) + $(LOCAL_COUNT) - $(VERSION_OFFSET)),$(VERSION_BASE))
--VERSION_TAG     := $(or $(KSU_GITHUB_VER),$(git_latest_tag),3.0.0)
--KSU_VERSION_FULL := $(if $(call git_short_sha),v$(VERSION_TAG)-$(call git_short_sha)@$(call git_branch),v$(VERSION_TAG)-$(REPO_NAME)-unknown@unknown)
--$(info -- $(REPO_NAME) version: $(KSU_VERSION) [$(KSU_VERSION_FULL)])
-+# The source is verified against this immutable release tag before patching.
-+# Do not query a moving upstream branch during compilation.
-+KSU_VERSION_OVERRIDE ?= 35000
-+KSU_VERSION := $(KSU_VERSION_OVERRIDE)
-+KSU_VERSION_FULL := v3.0.0-c60f21b9@tag
-+$(info -- SukiSU Nova version: $(KSU_VERSION) [$(KSU_VERSION_FULL)])
- 
- ccflags-y += -DKSU_VERSION=$(KSU_VERSION)
- ccflags-y += -DKSU_VERSION_FULL=\"$(KSU_VERSION_FULL)\"
-@@ -266,3 +251,7 @@ ccflags-y += -Wno-strict-prototypes -Wno-int-conversion -Wno-gcc-compat -Wno-mis
+@@ -266,3 +273,7 @@
  ccflags-y += -Wno-declaration-after-statement -Wno-unused-function
  
  # Keep a new line here!! Because someone may append config
