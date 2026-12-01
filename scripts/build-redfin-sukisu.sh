@@ -159,10 +159,13 @@ Path(sys.argv[1]).write_text(
 )
 PY
 
-if [[ "$target" == evolution ]]; then
+for dtbo_tool in mkdtboimg mkdtboimg.py; do
   ln -sfn ../../../../prebuilts/kernel-build-tools/linux-x86/bin/mkdtboimg \
-    /stock/build/build-tools/path/linux-x86/mkdtboimg
-  printf 'Prepared Evolution DTBO tool alias for the pinned build tools.\n'
+    "/stock/build/build-tools/path/linux-x86/$dtbo_tool"
+done
+printf 'Prepared DTBO tool aliases for the pinned build tools.\n'
+
+if [[ "$target" == evolution ]]; then
   for config_patch in \
     /workspace/patches/evolution-redbull-preserve-kernel-dir.patch \
     /workspace/patches/evolution-f2fs-invalidate-lock-init.patch \

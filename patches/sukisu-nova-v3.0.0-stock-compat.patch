@@ -1,0 +1,87 @@
+diff --git a/kernel/feature/sucompat.c b/kernel/feature/sucompat.c
+--- a/kernel/feature/sucompat.c
++++ b/kernel/feature/sucompat.c
+@@ -5,7 +5,6 @@
+ #include <linux/preempt.h>
+ #include <linux/printk.h>
+ #include <linux/mm.h>
+-#include <linux/pgtable.h>
+ #include <linux/uaccess.h>
+ #include <asm/current.h>
+ #include <linux/cred.h>
+@@ -165,7 +164,7 @@
+ 
+     char path[sizeof(su_path) + 1];
+     memset(path, 0, sizeof(path));
+-    strncpy_from_user_nofault(path, *filename_user, sizeof(path));
++	strncpy_from_unsafe_user(path, *filename_user, sizeof(path));
+ 
+     if (unlikely(!memcmp(path, su_path, sizeof(su_path)))) {
+         old_cred = override_creds(ksu_cred);
+@@ -200,7 +199,7 @@
+ 
+     char path[sizeof(su_path) + 1];
+     memset(path, 0, sizeof(path));
+-    strncpy_from_user_nofault(path, *filename_user, sizeof(path));
++	strncpy_from_unsafe_user(path, *filename_user, sizeof(path));
+ 
+     if (unlikely(!memcmp(path, su_path, sizeof(su_path)))) {
+         old_cred = override_creds(ksu_cred);
+diff --git a/kernel/hook/arm64/patch_memory.c b/kernel/hook/arm64/patch_memory.c
+--- a/kernel/hook/arm64/patch_memory.c
++++ b/kernel/hook/arm64/patch_memory.c
+@@ -136,7 +136,7 @@
+ 
+     void *map = set_fixmap_offset(FIX_TEXT_POKE0, phy);
+ 
+-    ret = (int)copy_to_kernel_nofault(map, src, len);
++	ret = (int)probe_kernel_write(map, src, len);
+ 
+     clear_fixmap(FIX_TEXT_POKE0);
+ 
+diff --git a/kernel/runtime/ksud_integration.c b/kernel/runtime/ksud_integration.c
+--- a/kernel/runtime/ksud_integration.c
++++ b/kernel/runtime/ksud_integration.c
+@@ -140,7 +140,7 @@
+     if (!p || IS_ERR(p))
+         goto fail;
+ 
+-    if (strncpy_from_user_nofault(buf, p, buf_len) <= 0)
++	if (strncpy_from_unsafe_user(buf, p, buf_len) <= 0)
+         goto fail;
+ 
+     buf[buf_len - 1] = '\0';
+@@ -647,10 +647,10 @@
+         void __user *st_size_ptr = statbuf + offsetof(struct stat, st_size);
+         long size, new_size;
+         size_t extra = ksu_rc_len + module_rc_len;
+-        if (!copy_from_user_nofault(&size, st_size_ptr, sizeof(long))) {
++		if (!probe_user_read(&size, st_size_ptr, sizeof(long))) {
+             new_size = size + extra;
+             pr_info("adding rc len: %ld -> %ld (static=%zu module=%zu)", size, new_size, ksu_rc_len, module_rc_len);
+-            if (!copy_to_user_nofault(st_size_ptr, &new_size, sizeof(long))) {
++			if (!probe_user_write(st_size_ptr, &new_size, sizeof(long))) {
+                 pr_info("added rc len");
+             } else {
+                 pr_err("add rc len failed: statbuf 0x%lx", (unsigned long)st_size_ptr);
+diff --git a/kernel/sulog/event.c b/kernel/sulog/event.c
+--- a/kernel/sulog/event.c
++++ b/kernel/sulog/event.c
+@@ -125,7 +125,7 @@
+     if (!filename_user)
+         return ksu_sulog_copy_empty_string(dst);
+ 
+-    ret = strncpy_from_user_nofault(dst, (const void __user *)untagged_addr((unsigned long)filename_user), dst_len);
++	ret = strncpy_from_unsafe_user(dst, (const void __user *)untagged_addr((unsigned long)filename_user), dst_len);
+     if (ret <= 0)
+         return ksu_sulog_copy_empty_string(dst);
+ 
+@@ -165,7 +165,7 @@
+             return ksu_sulog_copy_empty_string(dst);
+ 
+         copied =
+-            strncpy_from_user_nofault(arg, (const void __user *)untagged_addr((unsigned long)arg_user), sizeof(arg));
++			strncpy_from_unsafe_user(arg, (const void __user *)untagged_addr((unsigned long)arg_user), sizeof(arg));
+         if (copied <= 0)
+             return ksu_sulog_copy_empty_string(dst);
+ 

@@ -41,6 +41,10 @@ PATCHES = {
         "KERNEL_CLANG21_PATCH_FILE",
         "kernel-4.19-clang-21-compat.patch",
     ),
+    "stock_fts_prototypes_patch": (
+        "STOCK_FTS_PROTOTYPES_PATCH_FILE",
+        "stock-fts-strict-prototypes.patch",
+    ),
     "evolution_build_config_patch": (
         "EVOLUTION_BUILD_CONFIG_PATCH_FILE",
         "evolution-redbull-preserve-kernel-dir.patch",
@@ -48,6 +52,10 @@ PATCHES = {
     "nova_compat_patch": (
         "SUKISU_NOVA_COMPAT_PATCH_FILE",
         "sukisu-nova-v3.0.0-redbull-4.19-compat.patch",
+    ),
+    "nova_stock_compat_patch": (
+        "SUKISU_NOVA_STOCK_COMPAT_PATCH_FILE",
+        "sukisu-nova-v3.0.0-stock-compat.patch",
     ),
     "nova_su_session_patch": (
         "SUKISU_NOVA_SU_SESSION_PATCH_FILE",
@@ -472,6 +480,12 @@ class Integration:
                     "Clang 21 READ_ONCE compatibility",
                     "all",
                 ),
+                (
+                    "kernel",
+                    "stock_fts_prototypes_patch",
+                    "Stock FTS strict function prototypes",
+                    "stock",
+                ),
             )
         )
         if self.target == "evolution":
@@ -506,6 +520,12 @@ class Integration:
                     "nova_compat_patch",
                     "SukiSU Nova v3.0.0 manual 4.19 adapter",
                     "all",
+                ),
+                (
+                    "sukisu",
+                    "nova_stock_compat_patch",
+                    "SukiSU stock header and nofault API compatibility",
+                    "stock",
                 ),
                 (
                     "kernel",
@@ -559,6 +579,8 @@ class Integration:
             used.append("evolution_build_config_patch")
             used.append("evolution_invalidate_lock_patch")
             used.append("evolution_wlan_status_patch")
+        else:
+            used.extend(("stock_fts_prototypes_patch", "nova_stock_compat_patch"))
         fields["KERNEL_PATCHED_DIFF_SHA256"] = hashlib.sha256(
             git(self.kernel, "diff", "--binary", "HEAD", quiet=True).stdout.encode()
         ).hexdigest()

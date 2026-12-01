@@ -35,6 +35,16 @@ default values, with no `/data/adb/ksu/.version_spoof_config` present.
   other warnings and error checks.
 - Keep `CONFIG_DEBUG_INFO_DWARF4=y`: the pinned GNU assembler cannot consume
   the newer compiler's default DWARF5 debug directives.
+- Stock FTS definitions of `getDev`, `getClient` and `timestamp` need `(void)`
+  parameter lists, matching their header declarations. Keep
+  `-Wstrict-prototypes` enabled; Evolution already contains this correction.
+- Stock lacks `linux/pgtable.h`. Nova's sucompat does not use its API, so the
+  stock adapter omits this unused include. It uses `strncpy_from_unsafe_user`,
+  the stock name for the same implementation as Evolution's
+  `strncpy_from_user_nofault`, preserving nofault and NUL-counting behavior.
+- Stock's `probe_user_read`, `probe_user_write` and `probe_kernel_write`
+  supply Nova's nofault copies, returning `0` or `-EFAULT` with page faults
+  disabled during the copy.
 - Evolution's VINTF configuration must preserve the selected `KERNEL_DIR`.
 - Return `QDF_STATUS_E_FAILURE` from WLAN functions declared as `QDF_STATUS`;
   the unrelated `A_ERROR` enum is not a valid substitute.

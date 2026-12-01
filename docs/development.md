@@ -63,6 +63,10 @@ full tag history. Shallow boundaries avoid fetching unrelated compiler versions
 and let build metadata read the pinned commit date without traversing missing parents.
 Container Git trust is restricted to the mounted source repositories.
 
+The pinned build tools provide `mkdtboimg`. Stock Kbuild calls `mkdtboimg.py`;
+Evolution calls `mkdtboimg`. The launcher maps both names to the pinned tool
+in the staged AOSP tool directory, preserving each kernel's DTBO commands.
+
 `apply-sukisu-susfs.py` checks every patch before applying it. An already-applied
 patch must pass the reverse check. Keep changes in reproducible patch files;
 do not edit upstream dependency checkouts to repair a build. The generated
