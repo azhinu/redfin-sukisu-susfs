@@ -126,9 +126,46 @@ version string.
 
 ## Interpreting failures
 
+### Safe-mode diagnostics
+
+Save rotated `/data/adb/ksu/log/` logs, boot ID, runtime config and module
+markers before rebooting. On redfin, Volume Down comes from `qpnp_pon` and
+Volume Up from `gpio-keys`; discover nodes with `getevent -pl` and capture
+physical presses with `getevent -lt`. Android key injection does not test the
+early physical trigger.
+
+Compare a control boot with at least three separate early Volume Down presses
+before post-fs-data. Require `CONFIG_KPROBES=y` and manual hooks. Correlate
+`Ksud: input_event_kp: 0`, `volumedown_pressed_count:`, `kernel_safemode:` and
+ksud's safe-mode branch with the new boot ID. A zero count alone cannot
+distinguish missing delivery from late presses.
+
+Require new module `disable` markers and evidence that module scripts, mounts
+and processes were skipped. Record Manager's kernel-only indicator separately.
+Do not create markers or set safe-mode properties during a physical test.
+Check that Volume Up, releases, fewer than three early presses and post-boot
+presses leave the decision unchanged. Restore module state only as agreed
+with the owner; retain module data.
+
+Safe mode skips feature-config loading, so ADB Root may be off. For diagnostics,
+an already allowlisted Termux session can enable it for this boot:
+
+```sh
+su -c '/data/adb/ksud feature set adb_root 1'
+su -c 'setprop ctl.restart adbd'
+```
+
+Then run `adb -s "$ADB_SERIAL" root` on the host. Do not run `ksud feature save`:
+safe-mode defaults may differ from the owner's ordinary configuration.
+
+### Root and module failures
+
 Manager root, ADB Root and application su are separate paths. Check
 `ksud feature list`: an unsupported handler differs from a disabled one.
 Capture errors, exit status and UID output from the affected application.
+Check the app profile before treating missing `su` as a regression:
+`allow_su=false` intentionally prevents discovery. Compare the same profile
+on the installed kernel; preserve subsequent owner changes.
 
 Kernel bootstrap messages and a stale module socket do not prove successful
 userspace startup. Require successful ksud post-fs-data, services and

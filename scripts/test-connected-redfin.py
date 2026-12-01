@@ -77,7 +77,14 @@ def validate_artifacts(directory, repo=ROOT):
         "Fastboot boot copy differs.",
     )
     config = (directory / "kernel.config").read_text().splitlines()
-    for symbol in ("CONFIG_KSU=y", "CONFIG_KSU_SUSFS=y"):
+    for symbol in (
+        "CONFIG_KSU=y",
+        "CONFIG_KSU_SUSFS=y",
+        "CONFIG_KSU_MANUAL_HOOK=y",
+        "CONFIG_KPROBES=y",
+        "# CONFIG_KPROBE_EVENTS is not set",
+        "# CONFIG_FTRACE_SYSCALLS is not set",
+    ):
         require(symbol in config, f"{symbol} is missing.")
     kernel = (directory / "kernel-release.txt").read_text().strip()
     require(bool(kernel), "Kernel release is empty.")

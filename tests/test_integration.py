@@ -287,7 +287,9 @@ class DeviceGateTest(unittest.TestCase):
             path.write_bytes(b"test boot")
         (self.artifacts / "kernel-release.txt").write_text("test-kernel\n")
         (self.artifacts / "kernel.config").write_text(
-            "CONFIG_KSU=y\nCONFIG_KSU_SUSFS=y\n"
+            "CONFIG_KSU=y\nCONFIG_KSU_SUSFS=y\nCONFIG_KSU_MANUAL_HOOK=y\n"
+            "CONFIG_KPROBES=y\n# CONFIG_KPROBE_EVENTS is not set\n"
+            "# CONFIG_FTRACE_SYSCALLS is not set\n"
         )
         with zipfile.ZipFile(
             self.artifacts / "AnyKernel-redfin-sukisu.zip", "w"
@@ -354,6 +356,21 @@ class DeviceGateTest(unittest.TestCase):
                 if path.is_file() and path.name != "SHA256SUMS"
             )
         )
+
+    def test_gate_rejects_missing_input_probe_support_and_syscall_tracing(self):
+        config = self.artifacts / "kernel.config"
+        original = config.read_text()
+        for before, after in (
+            ("CONFIG_KPROBES=y", "# CONFIG_KPROBES is not set"),
+            ("CONFIG_KSU_MANUAL_HOOK=y", "# CONFIG_KSU_MANUAL_HOOK is not set"),
+            ("# CONFIG_KPROBE_EVENTS is not set", "CONFIG_KPROBE_EVENTS=y"),
+            ("# CONFIG_FTRACE_SYSCALLS is not set", "CONFIG_FTRACE_SYSCALLS=y"),
+        ):
+            with self.subTest(config=before):
+                config.write_text(original.replace(before, after))
+                self.checksums()
+                with self.assertRaisesRegex(RuntimeError, "is missing"):
+                    connected.validate_artifacts(self.artifacts)
 
     def test_complete_device_gate_and_return_to_installed_kernel(self):
         with mock.patch.object(self.test, "run_logged"), mock.patch(

@@ -45,20 +45,15 @@ diff --git a/kernel/Kbuild b/kernel/Kbuild
 +ccflags-y += -DKSU_COMPAT_HAS_SELINUX_INODE
 +endif
 diff --git a/kernel/Kconfig b/kernel/Kconfig
-index e84cffc8..949a9e2c 100644
+index e84cffc..12582da 100644
 --- a/kernel/Kconfig
 +++ b/kernel/Kconfig
-@@ -2,11 +2,11 @@ menu "KernelSU"
- 
- config KSU
- 	tristate "KernelSU function support"
--	depends on KPROBES && EXT4_FS
-+	depends on EXT4_FS
+@@ -6,7 +6,7 @@ config KSU
  	default y
  	help
  	  Enable kernel-level root privileges on Android System.
 -	  Requires CONFIG_KPROBES for kernel hooking support.
-+	  Automatic hooking requires CONFIG_KPROBES; manual integration may disable it.
++	  Uses CONFIG_KPROBES for early-boot safe-mode input sampling.
  	  Requires CONFIG_EXT4_FS for `ext4_unregister_sysfs`.
  	  To compile as a module, choose M here: the
  	  module will be called kernelsu.
@@ -174,7 +169,7 @@ index e84cffc8..949a9e2c 100644
 +
  endmenu
 diff --git a/kernel/core/init.c b/kernel/core/init.c
-index 29b4438f..2fccae88 100644
+index 29b4438..c8e8635 100644
 --- a/kernel/core/init.c
 +++ b/kernel/core/init.c
 @@ -13,6 +13,7 @@
@@ -246,7 +241,7 @@ index 29b4438f..2fccae88 100644
          ksu_observer_init();
          ksu_file_wrapper_init();
  
-@@ -210,17 +232,24 @@ int __init kernelsu_init(void)
+@@ -210,17 +232,22 @@ int __init kernelsu_init(void)
          }
  
      } else {
@@ -262,9 +257,7 @@ index 29b4438f..2fccae88 100644
 +	    ksu_throne_tracker_init();
  
 -        ksu_ksud_init();
-+#ifndef CONFIG_KSU_MANUAL_HOOK
 +	    ksu_ksud_init();
-+#endif
  
 -        ksu_preinit_init();
 +	    ksu_preinit_init();
@@ -277,7 +270,7 @@ index 29b4438f..2fccae88 100644
      }
  
  #ifdef MODULE
-@@ -234,13 +263,20 @@ int __init kernelsu_init(void)
+@@ -234,13 +261,18 @@ int __init kernelsu_init(void)
  void __exit kernelsu_exit(void)
  {
      // Phase 1: Stop all hooks first to prevent new callbacks
@@ -293,9 +286,7 @@ index 29b4438f..2fccae88 100644
      if (!ksu_late_loaded) {
 -        ksu_ksud_exit();
 -        ksu_preinit_exit();
-+#ifndef CONFIG_KSU_MANUAL_HOOK
 +	    ksu_ksud_exit();
-+#endif
 +	    ksu_preinit_exit();
      }
  
@@ -1234,20 +1225,18 @@ index 09384def..ebd497aa 100644
  void ksu_execveat_hook_ksud(const struct pt_regs *regs);
  void ksu_stop_input_hook_runtime(void);
 diff --git a/kernel/runtime/ksud_integration.c b/kernel/runtime/ksud_integration.c
-index 90d14912..7bdfc170 100644
+index 90d1491..2adca10 100644
 --- a/kernel/runtime/ksud_integration.c
 +++ b/kernel/runtime/ksud_integration.c
-@@ -55,7 +55,9 @@ static const char KERNEL_SU_RC[] =
- static void stop_init_rc_hook();
- static void stop_execve_hook();
- 
-+#ifndef CONFIG_KSU_MANUAL_HOOK
- static struct work_struct stop_input_hook_work;
-+#endif
- 
- #define MAX_ARG_STRINGS 0x7FFFFFFF
- struct user_arg_ptr {
-@@ -408,10 +410,10 @@ append_module_rc:
+@@ -1,6 +1,7 @@
+ #include "feature/selinux_hide.h"
+ #include <linux/rcupdate.h>
+ #include <linux/slab.h>
++#include <linux/spinlock.h>
+ #include <linux/mm.h>
+ #include <asm/current.h>
+ #include <linux/compat.h>
+@@ -408,10 +409,10 @@ append_module_rc:
  
  static bool is_init_rc(struct file *fp)
  {
@@ -1262,7 +1251,7 @@ index 90d14912..7bdfc170 100644
  
      if (!d_is_reg(fp->f_path.dentry)) {
          return false;
-@@ -471,6 +473,22 @@ static void ksu_install_rc_hook(struct file *file)
+@@ -471,6 +472,22 @@ static void ksu_install_rc_hook(struct file *file)
      file->f_op = &fops_proxy;
  }
  
@@ -1285,7 +1274,54 @@ index 90d14912..7bdfc170 100644
  static void ksu_handle_sys_read(unsigned int fd, char __user **buf_ptr, size_t *count_ptr)
  {
      struct file *file = fget(fd);
-@@ -554,6 +572,30 @@ static void ksu_execve_hook_ksud_common(const char __user *filename_user, const
+@@ -481,7 +498,9 @@ static void ksu_handle_sys_read(unsigned int fd, char __user **buf_ptr, size_t *
+     fput(file);
+ }
+ 
+-static unsigned int volumedown_pressed_count = 0;
++static unsigned int volumedown_pressed_count;
++static bool input_hook_stopped;
++static DEFINE_SPINLOCK(input_hook_lock);
+ 
+ static bool is_volumedown_enough(unsigned int count)
+ {
+@@ -490,18 +509,24 @@ static bool is_volumedown_enough(unsigned int count)
+ 
+ int ksu_handle_input_handle_event(unsigned int *type, unsigned int *code, int *value)
+ {
+-    if (*type == EV_KEY && *code == KEY_VOLUMEDOWN) {
+-        int val = *value;
+-        if (val) {
+-            // key pressed, count it
+-            volumedown_pressed_count += 1;
+-            if (is_volumedown_enough(volumedown_pressed_count)) {
+-                ksu_stop_input_hook_runtime();
+-            }
+-        }
+-    }
++	unsigned long flags;
++	bool stop_hook;
++
++	if (*type != EV_KEY || *code != KEY_VOLUMEDOWN || !*value)
++		return 0;
++
++	spin_lock_irqsave(&input_hook_lock, flags);
++	if (!input_hook_stopped &&
++	    !is_volumedown_enough(volumedown_pressed_count))
++		volumedown_pressed_count++;
++	stop_hook = !input_hook_stopped &&
++		is_volumedown_enough(volumedown_pressed_count);
++	spin_unlock_irqrestore(&input_hook_lock, flags);
++
++	if (stop_hook)
++		ksu_stop_input_hook_runtime();
+ 
+-    return 0;
++	return 0;
+ }
+ 
+ bool ksu_is_safe_mode()
+@@ -554,6 +579,30 @@ static void ksu_execve_hook_ksud_common(const char __user *filename_user, const
      ksu_handle_execveat_ksud(path, &argv);
  }
  
@@ -1316,23 +1352,7 @@ index 90d14912..7bdfc170 100644
  void ksu_execve_hook_ksud(const struct pt_regs *regs)
  {
      const char __user *filename_user = (const char __user *)PT_REGS_SYSCALL_PARM1(regs);
-@@ -621,6 +663,7 @@ static long ksu_sys_fstat(const struct pt_regs *regs)
-     return ret;
- }
- 
-+#ifndef CONFIG_KSU_MANUAL_HOOK
- static int input_handle_event_handler_pre(struct kprobe *p, struct pt_regs *regs)
- {
-     unsigned int *type = (unsigned int *)&PT_REGS_PARM2(regs);
-@@ -638,6 +681,7 @@ static void do_stop_input_hook(struct work_struct *work)
- {
-     unregister_kprobe(&input_event_kp);
- }
-+#endif
- 
- static void stop_init_rc_hook()
- {
-@@ -648,26 +692,34 @@ static void stop_init_rc_hook()
+@@ -648,26 +697,36 @@ static void stop_init_rc_hook()
  
  void ksu_stop_input_hook_runtime(void)
  {
@@ -1342,50 +1362,52 @@ index 90d14912..7bdfc170 100644
 -    }
 -    input_hook_stopped = true;
 -    schedule_work(&stop_input_hook_work);
-+#ifdef CONFIG_KSU_MANUAL_HOOK
-+	return;
-+#else
-+	static bool input_hook_stopped;
-+	if (input_hook_stopped) {
-+		return;
++	unsigned long flags;
++
++	spin_lock_irqsave(&input_hook_lock, flags);
++	if (!input_hook_stopped) {
++		input_hook_stopped = true;
++		schedule_work(&stop_input_hook_work);
 +	}
-+	input_hook_stopped = true;
-+	schedule_work(&stop_input_hook_work);
-+#endif
++	spin_unlock_irqrestore(&input_hook_lock, flags);
  }
  
  // ksud: module support
  void __init ksu_ksud_init()
  {
 -    int ret;
-+#ifndef CONFIG_KSU_MANUAL_HOOK
++	unsigned long flags;
 +	int ret;
-+#endif
  
 -    ksu_syscall_table_hook(__NR_read, ksu_sys_read, &orig_sys_read);
 -    ksu_syscall_table_hook(__NR_fstat, ksu_sys_fstat, &orig_sys_fstat);
-+	ksu_syscall_table_hook(__NR_read, ksu_sys_read, &orig_sys_read);
-+	ksu_syscall_table_hook(__NR_fstat, ksu_sys_fstat, &orig_sys_fstat);
++	INIT_WORK(&stop_input_hook_work, do_stop_input_hook);
  
 -    ret = register_kprobe(&input_event_kp);
 -    pr_info("ksud: input_event_kp: %d\n", ret);
 +#ifndef CONFIG_KSU_MANUAL_HOOK
-+	ret = register_kprobe(&input_event_kp);
-+	pr_info("Ksud: input_event_kp: %d\n", ret);
++	ksu_syscall_table_hook(__NR_read, ksu_sys_read, &orig_sys_read);
++	ksu_syscall_table_hook(__NR_fstat, ksu_sys_fstat, &orig_sys_fstat);
++#endif
  
 -    INIT_WORK(&stop_input_hook_work, do_stop_input_hook);
-+	INIT_WORK(&stop_input_hook_work, do_stop_input_hook);
-+#endif
++	ret = register_kprobe(&input_event_kp);
++	pr_info("Ksud: input_event_kp: %d\n", ret);
++	if (ret) {
++		spin_lock_irqsave(&input_hook_lock, flags);
++		input_hook_stopped = true;
++		spin_unlock_irqrestore(&input_hook_lock, flags);
++	}
  }
  
  void __exit ksu_ksud_exit()
-@@ -675,7 +727,9 @@ void __exit ksu_ksud_exit()
+@@ -675,7 +734,8 @@ void __exit ksu_ksud_exit()
      // TODO:
      // this should be done before unregister vfs_read_kp
      // stop_init_rc_hook();
-+#ifndef CONFIG_KSU_MANUAL_HOOK
-     unregister_kprobe(&input_event_kp);
-+#endif
+-    unregister_kprobe(&input_event_kp);
++	ksu_stop_input_hook_runtime();
++	flush_work(&stop_input_hook_work);
  
      if (module_rc_buf) {
          free_module_rc();

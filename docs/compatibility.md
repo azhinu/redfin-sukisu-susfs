@@ -3,8 +3,9 @@
 ## Supported integration
 
 The production target uses built-in SukiSU Nova `v3.0.0`, UAPI 6, manual hooks,
-and the SUSFS `kernel-4.19` branch. KPROBES and KPM are disabled. Stock and
-Evolution have separate Linux 4.19 source trees and module ABIs.
+and the SUSFS `kernel-4.19` branch. KPROBES supplies early-boot input sampling;
+syscall hooks remain manual and KPM is disabled. Stock and Evolution have
+separate Linux 4.19 source trees and module ABIs.
 
 The Nova release has no native SUSFS integration. Local adapters provide
 Kconfig, initialization, task state, SELinux and userspace transports without
@@ -99,6 +100,30 @@ not only direct exec or Manager rootserver.
 
 The optional embedded preinit runner is disabled: manual init.rc hooks provide
 the bootstrap. Its capability bit must remain absent.
+
+### Safe mode and input delivery
+
+Nova v3.0.0 requires at least three nonzero `EV_KEY`/`KEY_VOLUMEDOWN`
+events before sampling stops at the threshold, first safe-mode query or
+post-fs-data. Volume Up and releases do not count; holding only works if the
+input driver generates repeat events.
+
+Manual mode must call `ksu_ksud_init()` and register the `input_event` kprobe
+independently of syscall hooks. Enable KPROBES; leave KPROBE_EVENTS and
+FTRACE_SYSCALLS disabled. ARM64 also selects KRETPROBES, but the manual
+adapter does not register syscall return probes or the syscall dispatcher.
+
+Initialize stop work before probe registration. Protect the bounded counter
+and stop flag with an IRQ-safe lock: stopping freezes sampling immediately
+and queues unregistration once in process context. Registration failure also
+stops sampling; teardown flushes the work to avoid double unregistration.
+
+`ksud` additionally checks `persist.sys.safemode` and `ro.sys.safemode` at
+its boot stages; Manager queries only the kernel decision. Android's later
+framework safe-mode check may miss early module scripts. A true post-fs-data
+decision skips common scripts and module loading, creating persistent module
+`disable` markers. Rebooting does not re-enable them. See the
+[device procedure](device-testing.md#safe-mode-diagnostics).
 
 ### Seccomp and SELinux
 

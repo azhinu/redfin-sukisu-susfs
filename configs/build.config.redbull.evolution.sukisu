@@ -35,8 +35,8 @@ enable_sukisu() {
     -e KSU_MANUAL_HOOK \
     -e KSU_MANUAL_SU \
     -e DEBUG_INFO_DWARF4 \
-    -d KPROBES \
-    -d KRETPROBES \
+    -e KPROBES \
+    -d KPROBE_EVENTS \
     -d FTRACE_SYSCALLS \
     -e KALLSYMS \
     -e KALLSYMS_ALL \
@@ -75,14 +75,16 @@ enable_sukisu() {
     echo 'Error: CONFIG_KSU_MANUAL_HOOK=y is missing after olddefconfig.' >&2
     return 1
   }
-  grep -Fqx '# CONFIG_KPROBES is not set' "${OUT_DIR}/.config" || {
-    echo 'Error: CONFIG_KPROBES must be disabled for manual-hook mode.' >&2
+  grep -Fqx 'CONFIG_KPROBES=y' "${OUT_DIR}/.config" || {
+    echo 'Error: CONFIG_KPROBES=y is required for safe-mode input sampling.' >&2
     return 1
   }
-  if grep -Fqx 'CONFIG_KRETPROBES=y' "${OUT_DIR}/.config"; then
-    echo 'Error: CONFIG_KRETPROBES must be disabled for manual-hook mode.' >&2
+  # ARM64 selects KRETPROBES with KPROBES; manual mode never registers
+  # the syscall return probes. The input probe needs no tracing event API.
+  grep -Fqx '# CONFIG_KPROBE_EVENTS is not set' "${OUT_DIR}/.config" || {
+    echo 'Error: CONFIG_KPROBE_EVENTS must stay disabled.' >&2
     return 1
-  fi
+  }
   grep -Fqx '# CONFIG_FTRACE_SYSCALLS is not set' "${OUT_DIR}/.config" || {
     echo 'Error: CONFIG_FTRACE_SYSCALLS must be disabled for manual-hook mode.' >&2
     return 1
